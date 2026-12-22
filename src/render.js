@@ -1,7 +1,7 @@
-// three.js world: terrain, buildings, ghost, bubbles, citizens, boats, camera.
+// three.js world: terrain, buildings, ghost, streets, citizens, boats, camera.
 import * as THREE from 'three';
-import { N, riverCenter, RIVER_HALF } from './game.js';
-import { BUILDINGS, RES } from './data.js';
+import { N, riverCenter, RIVER_HALF, wallNorm } from './game.js';
+import { BUILDINGS, REACH } from './data.js';
 import { getModel, personGeo, boatGeo, wildTreeGeo, wallGeo } from './models.js';
 
 const M = 40;          // countryside margin around the city
@@ -30,27 +30,27 @@ export class World {
     r.toneMappingExposure = 1.05;
 
     const scene = this.scene = new THREE.Scene();
-    scene.background = new THREE.Color('#c4dcea');
-    scene.fog = new THREE.Fog('#d6e2e2', 50, 120);
+    scene.background = new THREE.Color('#e9d9b8');
+    scene.fog = new THREE.Fog('#ead8b4', 42, 105);
 
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.5, 300);
-    this.cam = { tx: 20, tz: 14, dist: 23, yaw: 0.5 };
+    this.cam = { tx: 14.5, tz: 12.5, dist: 25, yaw: 0.45 };
+    this.goal = null;
 
-    scene.add(new THREE.HemisphereLight('#fff4dc', '#6c7d52', 1.5));
-    const sun = this.sun = new THREE.DirectionalLight('#ffe6c0', 2.6);
-    sun.position.set(N / 2 - 16, 30, N / 2 + 14);
+    scene.add(this.hemi = new THREE.HemisphereLight('#fff2d8', '#7d7a52', 1.55));
+    const sun = this.sun = new THREE.DirectionalLight('#ffdba6', 2.9);
+    sun.position.set(N / 2 - 20, 25, N / 2 + 15);
     sun.target.position.set(N / 2, 0, N / 2);
     sun.castShadow = true;
     const sm = this.mobile ? 1536 : 2048;
     sun.shadow.mapSize.set(sm, sm);
-    Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 90 });
+    Object.assign(sun.shadow.camera, { left: -23, right: 23, top: 23, bottom: -23, near: 1, far: 80 });
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.02;
     scene.add(sun, sun.target);
 
     this.mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     this.meshes = new Map();
-    this.bubbles = new Map();
     this.anims = [];
     this.time = 0;
     this.shadowDirty = true;
@@ -101,7 +101,7 @@ export class World {
         c.set(fields[Math.floor(hash(Math.floor(x / 5), Math.floor(z / 5)) * fields.length)]);
         c.offsetHSL(0, 0, (vnoise(x * 0.7, z * 0.7) - 0.5) * 0.06 + h * 0.012);
       } else {
-        c.set('#9dbc63').offsetHSL(0, 0, (hash(x, z) - 0.5) * 0.035);
+        c.set(wallNorm(x, z) < 1 ? '#b3b56a' : '#9fb35f').offsetHSL(0, 0, (vnoise(x * 0.6, z * 0.6) - 0.5) * 0.07);
       }
       col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
     }
@@ -135,7 +135,7 @@ export class World {
       p.setZ(i, p.getZ(i) + riverCenter(x));
     }
     g.computeVertexNormals();
-    const mat = new THREE.MeshLambertMaterial({ color: '#4f9cbc', transparent: true, opacity: 0.88, flatShading: true });
+    const mat = new THREE.MeshLambertMaterial({ color: '#6f9c94', transparent: true, opacity: 0.88, flatShading: true });
     this.waterUniforms = { uTime: { value: 0 } };
     mat.onBeforeCompile = sh => {
       sh.uniforms.uTime = this.waterUniforms.uTime;
@@ -151,21 +151,23 @@ export class World {
   }
 
   buildScenery() {
-    // city walls with towers, broken where the Arno passes
-    const segs = [];
-    const step = 4;
-    const L = -0.7, R = N + 0.7;
-    for (let t = -0.7; t < N + 0.7; t += step) {
-      const len = Math.min(step, N + 0.7 - t), mid = t + len / 2;
-      segs.push({ x: mid, z: L, w: len, d: 0.35, tower: true, tx: t, tz: L });
-      segs.push({ x: mid, z: R, w: len, d: 0.35, tower: true, tx: t, tz: R });
-      for (const X of [L, R]) {
-        const rc = riverCenter(X);
-        if (Math.abs(mid - rc) < RIVER_HALF + len / 2 + 0.3) continue;
-        segs.push({ x: X, z: mid, w: 0.35, d: len, tower: true, tx: X, tz: t });
-      }
+    // a rounded ring of walls, broken where the Arno passes
+    const runs = []; let run = null;
+    const STEPS = 64;
+    const ring = [];
+    for (let i = 0; i < STEPS; i++) {
+      const a = i / STEPS * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a);
+      const q = 14.95 / Math.pow(Math.pow(Math.abs(c), 3.2) + Math.pow(Math.abs(sn), 3.2), 1 / 3.2);
+      ring.push({ x: 15 + c * q, z: 15 + sn * q });
     }
-    const walls = new THREE.Mesh(wallGeo(segs), this.mat);
+    const start = ring.findIndex(p => Math.abs(p.z - riverCenter(p.x)) < RIVER_HALF + 0.7);
+    for (let i = 0; i <= STEPS; i++) {
+      const p = ring[(start + i) % STEPS];
+      if (Math.abs(p.z - riverCenter(p.x)) < RIVER_HALF + 0.7) { run = null; continue; }
+      if (!run) runs.push(run = []);
+      run.push(p);
+    }
+    const walls = new THREE.Mesh(wallGeo(runs), this.mat);
     walls.castShadow = true; walls.receiveShadow = true;
     this.scene.add(walls);
 
@@ -176,7 +178,7 @@ export class World {
     for (let i = 0; i < 4000 && lists.flat().length < 1100; i++) {
       const x = -M + hash(i, 1.3) * (N + 2 * M), z = -M + hash(i, 7.7) * (N + 2 * M);
       const out = Math.max(-x, x - N, -z, z - N, 0);
-      if (out < 1.8) continue;
+      if (out < 1.8 && wallNorm(x, z) < 1.25) continue;
       if (Math.abs(z - riverCenter(x)) < RIVER_HALF + 0.8) continue;
       const dens = vnoise(x * 0.15, z * 0.15);
       if (hash(i, 3.1) > dens * 1.1) continue;
@@ -210,6 +212,7 @@ export class World {
     this.heatData = new Uint8Array(N * N * 4);
     this.heatTex = new THREE.DataTexture(this.heatData, N, N);
     this.heatTex.magFilter = THREE.NearestFilter;
+    this.heatTex.colorSpace = THREE.SRGBColorSpace;
     this.heatTex.needsUpdate = true;
     const hm = new THREE.Mesh(new THREE.PlaneGeometry(N, N).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ map: this.heatTex, transparent: true, depthWrite: false }));
@@ -242,28 +245,35 @@ export class World {
     this.scene.add(sel);
   }
 
-  showHeat(on) {
-    this.heat.visible = on;
-    if (!on) return;
-    const g = this.game, d = this.heatData;
+  // greener ground is better ground: spots = [{x, z, w}] by the tile the building's corner would stand on
+  showHeat(spots, size = 1) {
+    this.heat.visible = this.grid.visible = !!spots;
+    if (!spots) return;
+    const d = this.heatData; d.fill(0);
+    let lo = Infinity, hi = -Infinity;
+    for (const p of spots) { lo = Math.min(lo, p.w); hi = Math.max(hi, p.w); }
+    const best = new Float32Array(N * N).fill(-1);
+    for (const p of spots) {
+      const t = hi > lo ? (p.w - lo) / (hi - lo) : 0.5;
+      for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) { const k = (p.z + j) * N + p.x + i; best[k] = Math.max(best[k], t); }
+    }
     for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
-      const v = g.beauty[z * N + x];
-      const k = ((N - 1 - z) * N + x) * 4;
-      if (v > 0) { d[k] = 120; d[k + 1] = 230; d[k + 2] = 90; d[k + 3] = Math.min(150, 25 + v * 22); }
-      else if (v < 0) { d[k] = 240; d[k + 1] = 80; d[k + 2] = 60; d[k + 3] = Math.min(160, 40 - v * 30); }
-      else d[k + 3] = 0;
+      const t = best[z * N + x], k = ((N - 1 - z) * N + x) * 4;
+      if (t < 0) continue;
+      d[k] = 240 - 205 * t; d[k + 1] = 222 - 72 * t; d[k + 2] = 130 - 85 * t; d[k + 3] = 45 + 165 * t * t;
     }
     this.heatTex.needsUpdate = true;
   }
 
   // ── buildings ──
+  levelOf(b) { return b.type === 'duomo' ? this.game.s.dome + 1 : b.type === 'battistero' && this.game.s.works.includes('ghiberti') ? 2 : 1; }
   addBuilding(b, animate = true) {
     const d = BUILDINGS[b.type];
-    const geo = getModel(b.type, b.v, b.level);
+    const geo = getModel(b.type, b.v, this.levelOf(b));
     const mesh = new THREE.Mesh(geo, this.mat);
     mesh.position.set(b.x + d.size / 2, 0, b.z + d.size / 2);
     mesh.rotation.y = (b.rot ?? 0) * Math.PI / 2;
-    mesh.castShadow = !d.road || b.type === 'ponte' || b.type === 'pontevecchio';
+    mesh.castShadow = b.type !== 'piazza';
     mesh.receiveShadow = true;
     mesh.userData.uid = b.uid;
     geo.computeBoundingBox();
@@ -276,30 +286,28 @@ export class World {
       this.puff(mesh.position, d.size);
     }
     this.shadowDirty = true;
-    if (d.road) this.roadsChanged = true;
-    if (b.ready) this.showBubble(b);
+    this.roadsChanged = true;
   }
   removeBuilding(b) {
     const m = this.meshes.get(b.uid);
     if (m) { this.scene.remove(m); this.meshes.delete(b.uid); }
-    this.hideBubble(b.uid);
     this.shadowDirty = true;
-    if (BUILDINGS[b.type].road) this.roadsChanged = true;
+    this.roadsChanged = true;
     this.puff(new THREE.Vector3(b.x + BUILDINGS[b.type].size / 2, 0, b.z + BUILDINGS[b.type].size / 2), BUILDINGS[b.type].size, '#a89c8d');
   }
   refreshBuilding(b) {
     const m = this.meshes.get(b.uid);
     if (!m) return;
-    m.geometry = getModel(b.type, b.v, b.level);
+    m.geometry = getModel(b.type, b.v, this.levelOf(b));
     m.geometry.computeBoundingBox();
     m.userData.top = m.geometry.boundingBox.max.y;
-    m.scale.setScalar(0.7);
-    this.anims.push({ mesh: m, t: 0, dur: 0.4, from: 0.7 });
+    m.scale.setScalar(0.92);
+    this.anims.push({ mesh: m, t: 0, dur: 0.5, from: 0.92 });
     this.puff(m.position, BUILDINGS[b.type].size, '#ffe9a0');
     this.shadowDirty = true;
   }
 
-  puff(p, size, color = '#d8ccb4') {
+  puff(p, size, color = '#d8ccb4', up = 0.6) {
     const n = 6 + size * 4;
     for (let i = 0; i < n; i++) {
       const s = new THREE.Mesh(this.puffGeo ??= new THREE.IcosahedronGeometry(0.12, 0),
@@ -307,7 +315,7 @@ export class World {
       const a = Math.random() * Math.PI * 2, r = size * 0.45;
       s.position.set(p.x + Math.cos(a) * r, 0.1, p.z + Math.sin(a) * r);
       this.scene.add(s);
-      this.anims.push({ puff: s, t: 0, dur: 0.7 + Math.random() * 0.3, vx: Math.cos(a) * 0.8, vz: Math.sin(a) * 0.8 });
+      this.anims.push({ puff: s, t: 0, dur: 0.7 + Math.random() * 0.3, vx: Math.cos(a) * 0.8, vz: Math.sin(a) * 0.8, up });
     }
   }
 
@@ -320,13 +328,12 @@ export class World {
     this.ghost.position.set(x0 + d.size / 2, 0.01, z0 + d.size / 2);
     this.ghost.rotation.y = rot * Math.PI / 2;
     this.ghost.visible = true;
-    const R = Math.max(d.beautyR, ...d.boosts.map(b => b.radius), 0);
-    if (R > 0) {
+    const R = REACH;
+    {
       this.radius.visible = true;
       this.radius.position.x = x0 + d.size / 2; this.radius.position.z = z0 + d.size / 2;
       this.radius.scale.set(d.size + 2 * R, 1, d.size + 2 * R);
-      this.radius.material.color.set(d.beauty < 0 ? '#ff9a8a' : '#fff3b0');
-    } else this.radius.visible = false;
+      }
   }
   select(b) {
     if (!b) { this.sel.visible = false; return; }
@@ -337,49 +344,54 @@ export class World {
     this.sel.scale.set(d.size, Math.max(0.1, m?.userData.top ?? 1), d.size);
   }
 
-  // ── bubbles ──
-  bubbleTex(key) {
-    this.texCache ??= {};
-    if (this.texCache[key]) return this.texCache[key];
-    const cv = document.createElement('canvas'); cv.width = cv.height = 128;
-    const x = cv.getContext('2d');
-    const gold = key === 'gold';
-    x.beginPath(); x.arc(64, 60, 50, 0, Math.PI * 2);
-    x.fillStyle = gold ? '#ffd23f' : '#fffaf0'; x.fill();
-    x.lineWidth = 7; x.strokeStyle = gold ? '#b8860b' : '#8a5a2b'; x.stroke();
-    x.beginPath(); x.moveTo(52, 106); x.lineTo(64, 124); x.lineTo(76, 106); x.fillStyle = gold ? '#b8860b' : '#8a5a2b'; x.fill();
-    x.font = '56px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
-    x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.fillText(gold ? '⭐' : RES[key]?.icon ?? '🪙', 64, 64);
-    const t = new THREE.CanvasTexture(cv);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return (this.texCache[key] = t);
-  }
-  showBubble(b) {
-    if (this.bubbles.has(b.uid)) this.hideBubble(b.uid);
-    const d = BUILDINGS[b.type];
-    const key = b.ready === 2 ? 'gold' : Object.keys(d.prod)[0] ?? 'florins';
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.bubbleTex(key), depthTest: false, transparent: true }));
-    sp.renderOrder = 10;
-    const m = this.meshes.get(b.uid);
-    sp.userData = { uid: b.uid, base: (m?.userData.top ?? 1) + 0.45, born: this.time, x: b.x + d.size / 2, z: b.z + d.size / 2 };
-    sp.position.set(sp.userData.x, sp.userData.base, sp.userData.z);
-    this.scene.add(sp);
-    this.bubbles.set(b.uid, sp);
-  }
-  hideBubble(uid) {
-    const sp = this.bubbles.get(uid);
-    if (sp) { this.scene.remove(sp); sp.material.dispose(); this.bubbles.delete(uid); }
-  }
-  pickBubble(px, py, radius = 34) {
-    let best = null, bd = radius * radius;
-    for (const [uid, sp] of this.bubbles) {
-      const s = this.project(sp.position);
-      if (!s) continue;
-      const dd = (s.x - px) ** 2 + (s.y - py) ** 2;
-      if (dd < bd) { bd = dd; best = uid; }
+  // ── streets ── each building finds the shortest way to the Signoria; the city paves whatever it treads
+  pave() {
+    const g = this.game, NN = N * N, paved = new Uint8Array(NN);
+    const open = k => g.grid[k] === 0 && !g.water[k] && g.land[k];
+    const bridge = k => { const b = g.byUid.get(g.grid[k]); return !!b && b.type === 'pontevecchio'; };
+    const walk = k => open(k) || bridge(k);
+    const near = (b, fn) => { const n = BUILDINGS[b.type].size; for (let i = 0; i < n; i++) for (const [x, z] of [[b.x + i, b.z - 1], [b.x + i, b.z + n], [b.x - 1, b.z + i], [b.x + n, b.z + i]]) if (x >= 0 && z >= 0 && x < N && z < N) fn(z * N + x); };
+    const hub = g.s.buildings.find(b => b.type === 'palazzoVecchio');
+    near(hub, k => { if (open(k)) paved[k] = 1; });
+    const cost = new Float32Array(NN), prev = new Int32Array(NN);
+    for (const b of g.s.buildings) {
+      const d = BUILDINGS[b.type];
+      if (b === hub || d.bridge || d.tag === 'garden' || d.tag === 'farm' && b.z > 22) continue;
+      let joined = false; near(b, k => { if (paved[k]) joined = true; });
+      if (joined) continue;
+      cost.fill(Infinity); prev.fill(-1);
+      const q = []; near(b, k => { if (walk(k)) { cost[k] = 1; q.push(k); } });
+      let end = -1;
+      while (q.length) {
+        let bi = 0; for (let i = 1; i < q.length; i++) if (cost[q[i]] < cost[q[bi]]) bi = i;
+        const k = q.splice(bi, 1)[0];
+        if (paved[k]) { end = k; break; }
+        const x = k % N;
+        for (const m of [k - N, k + N, x > 0 ? k - 1 : -1, x < N - 1 ? k + 1 : -1]) {
+          if (m < 0 || m >= NN || !walk(m)) continue;
+          const c = cost[k] + 1 + (Math.sin(m * 12.9) * 0.15 + 0.15);
+          if (c < cost[m]) { if (cost[m] === Infinity) q.push(m); cost[m] = c; prev[m] = k; }
+        }
+      }
+      for (let k = end; k >= 0; k = prev[k]) paved[k] = 1;
     }
-    return best;
+    this.roadSet = new Set();
+    const m4 = new THREE.Matrix4(), col = new THREE.Color();
+    if (!this.street) {
+      this.street = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.03, 1), new THREE.MeshLambertMaterial(), NN);
+      this.street.frustumCulled = false; this.street.receiveShadow = true;
+      this.scene.add(this.street);
+    }
+    let n = 0;
+    for (let k = 0; k < NN; k++) {
+      const b = g.byUid.get(g.grid[k]);
+      if (paved[k] || b && ['piazza', 'pontevecchio'].includes(b.type)) this.roadSet.add(k);
+      if (!paved[k] || !open(k)) continue;
+      m4.setPosition(k % N + 0.5, 0.012, Math.floor(k / N) + 0.5);
+      this.street.setMatrixAt(n, m4);
+      this.street.setColorAt(n++, col.set('#b8a27e').offsetHSL(0, 0, (hash(k, 3) - 0.5) * 0.06));
+    }
+    this.street.count = n; this.street.instanceMatrix.needsUpdate = true; if (this.street.instanceColor) this.street.instanceColor.needsUpdate = true;
   }
 
   // ── life: citizens & boats ──
@@ -406,10 +418,8 @@ export class World {
 
   syncWalkers() {
     const g = this.game;
-    const roads = g.roads;
-    this.roadSet = new Set(roads.flatMap(b => { const s = BUILDINGS[b.type].size; const a = []; for (let i = 0; i < s; i++) for (let j = 0; j < s; j++) a.push((b.z + j) * N + b.x + i); return a; }));
     this.walkers = this.walkers.filter(w => this.roadSet.has(w.tz * N + w.tx));
-    const target = Math.min(220, Math.floor(this.roadSet.size * 1.5), Math.floor(g.s.pop / 3));
+    const target = Math.min(220, Math.floor(this.roadSet.size * 1.3), 26 + g.s.buildings.length * 1.4 | 0);
     const tiles = [...this.roadSet];
     while (this.walkers.length < target && tiles.length) {
       const k = tiles[Math.floor(Math.random() * tiles.length)];
@@ -420,8 +430,9 @@ export class World {
   }
 
   updateLife(dt) {
+    if (this.roadsChanged) this.pave();
     if (this.roadsChanged || (this.lifeT = (this.lifeT ?? 0) + dt) > 3) { this.syncWalkers(); this.roadsChanged = false; this.lifeT = 0; }
-    const m4 = this.m4 ??= new THREE.Matrix4(), q = this.q4 ??= new THREE.Quaternion(), v = this.v4 ??= new THREE.Vector3(), sc = this.s4 ??= new THREE.Vector3(1.35, 1.35, 1.35);
+    const m4 = this.m4 ??= new THREE.Matrix4(), q = this.q4 ??= new THREE.Quaternion(), v = this.v4 ??= new THREE.Vector3(), sc = this.s4 ??= new THREE.Vector3(1.25, 1.25, 1.25);
     const up = new THREE.Vector3(0, 1, 0);
     this.walkers.forEach((w, i) => {
       const gx = w.tx + 0.5 + w.ox, gz = w.tz + 0.5 + w.oz;
@@ -443,7 +454,7 @@ export class World {
       }
       const onBridge = this.game.isWater(Math.floor(w.x), Math.floor(w.z));
       q.setFromAxisAngle(up, w.ang ?? 0);
-      v.set(w.x, (onBridge ? 0.11 : 0.04) + Math.abs(Math.sin(this.time * 8 + w.ph)) * 0.015, w.z);
+      v.set(w.x, (onBridge ? 0.11 : 0.03) + Math.abs(Math.sin(this.time * 8 + w.ph)) * 0.015, w.z);
       m4.compose(v, q, sc);
       this.people.setMatrixAt(i, m4);
     });
@@ -469,7 +480,12 @@ export class World {
   }
   updateCamera() {
     const c = this.cam;
-    c.dist = Math.max(6, Math.min(48, c.dist));
+    if (this.goal) {
+      const q = this.goal; let far = 0;
+      for (const k in q) { const d = q[k] - c[k]; c[k] += d * 0.09; far = Math.max(far, Math.abs(d)); }
+      if (far < 0.03) this.goal = null;
+    }
+    c.dist = Math.max(6, Math.min(42, c.dist));
     c.tx = Math.max(-2, Math.min(N + 2, c.tx));
     c.tz = Math.max(-2, Math.min(N + 2, c.tz));
     const pitch = 0.6 + 0.42 * smooth(6, 48, c.dist);
@@ -491,7 +507,7 @@ export class World {
     const hits = rc.intersectObjects([...this.meshes.values()], false);
     for (const h of hits) {
       const b = this.game.byUid.get(h.object.userData.uid);
-      if (b && !BUILDINGS[b.type].road) return b;
+      if (b) return b;
     }
     const p = this.ground(px, py);
     return p ? this.game.at(Math.floor(p.x), Math.floor(p.z)) : null;
@@ -501,9 +517,20 @@ export class World {
     if (p.z > 1) return null;
     return { x: (p.x + 1) / 2 * this.w, y: (1 - p.y) / 2 * this.h };
   }
-  focus(b) {
+  fly(goal) { this.goal = goal; }
+  // evening falls while the hourglass turns
+  setDusk(k) {
+    this.dusk = k;
+    this.sun.intensity = 2.9 * (1 - 0.72 * k); this.sun.color.set('#ffdba6').lerp(new THREE.Color('#ff8a4a'), k);
+    this.hemi.intensity = 1.55 * (1 - 0.45 * k);
+    this.scene.background.set('#e9d9b8').lerp(new THREE.Color('#8c5a5e'), k); this.scene.fog.color.set('#ead8b4').lerp(new THREE.Color('#8c5a5e'), k);
+  }
+  confetti(p) {
+    for (const c of ['#c0392b', '#e6b83a', '#f3efe6', '#35568c']) this.puff(p, 2, c, 2.4);
+  }
+  focus(b, dist = 15) {
     const d = BUILDINGS[b.type];
-    this.cam.tx = b.x + d.size / 2; this.cam.tz = b.z + d.size / 2;
+    this.fly({ tx: b.x + d.size / 2, tz: b.z + d.size / 2, dist });
   }
 
   frame(dt) {
@@ -521,7 +548,7 @@ export class World {
         this.shadowDirty = true;
       } else if (a.puff) {
         a.puff.position.x += a.vx * dt * (1 - k); a.puff.position.z += a.vz * dt * (1 - k);
-        a.puff.position.y += dt * 0.6;
+        a.puff.position.y += dt * a.up;
         a.puff.scale.setScalar(1 + k * 1.5);
         a.puff.material.opacity = 0.85 * (1 - k);
       }
@@ -530,13 +557,6 @@ export class World {
         if (a.puff) { this.scene.remove(a.puff); a.puff.material.dispose(); }
         this.anims.splice(i, 1);
       }
-    }
-    for (const sp of this.bubbles.values()) {
-      const u = sp.userData;
-      const age = Math.min(1, (this.time - u.born) / 0.3);
-      sp.position.y = u.base + Math.sin(this.time * 3 + u.uid) * 0.08;
-      const s = (0.5 + this.cam.dist * 0.022) * age;
-      sp.scale.set(s, s, s);
     }
     this.updateLife(dt);
     this.updateCamera();

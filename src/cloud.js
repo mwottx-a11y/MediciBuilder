@@ -10,7 +10,7 @@ export async function startCloud(game) {
   if (!db || !user) return;
   const id = await user.id();
   if (!id) return;
-  const doc = db.doc(`data/users/${id}/saves/main`);
+  const doc = db.doc(`data/users/${id}/saves/story2`);
 
   // restore: if the cloud copy is newer than the local one, adopt it once
   try {
@@ -29,8 +29,8 @@ export async function startCloud(game) {
 
   let lastSent = '';
   async function push() {
-    game.save();
-    const json = JSON.stringify(game.s);
+    if (game.slot !== 'story' || !game.s.time) return;      // only a story in progress is backed up
+    const json = game.json();
     if (json === lastSent || json.length > 240000) return;
     try { await doc.set({ json, time: game.s.time }); lastSent = json; } catch (e) { /* retry next interval */ }
   }

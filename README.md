@@ -1,47 +1,34 @@
 # Medici Builder
 
-A mobile-first city builder set in Renaissance Florence, built with three.js. It has no build step and no external assets: every building is procedural low-poly geometry.
+Florence, 1397. You are the Medici: no title, no army, no official position whatsoever. Build the city, keep its favour, and put a roof on that cathedral.
 
-## Run
+**Play:** https://mwottx-a11y.github.io/MediciBuilder/ (phone or desktop; add it to your home screen to play full screen and offline)
 
-Serve the folder over HTTP (ES modules don't load from `file://`):
+## How it plays
 
-```sh
-python3 -m http.server 8000   # then open http://localhost:8000
-```
+- **Build** where the ground is greenest. There is one rule: every building reacts to its neighbours within two tiles.
+- Your **masons** can raise only a few buildings a turn, so choose.
+- **Turn the hourglass.** You are paid, a year or two passes, and somebody knocks at the door wanting something.
+- **Favour** is a tug-of-war with your rivals. Lose it all and you are exiled.
+- Five chapters, five generations (Giovanni, Cosimo, Contessina, Lorenzo, Lucrezia), three **laurels** in each.
+- Along the way: 28 buildings, 30 inventions, 10 artists and their masterpieces, 54 visitors, 12 hidden city patterns, and Brunelleschi's Dome in five stages.
+- **The Ideal City** is a free-build mode with everything unlocked and no bills.
 
-**Play online:** https://mwottx-a11y.github.io/MediciBuilder/ (GitHub Pages, deployed from the `claude/medici-builder-game` branch). On a phone, use Share → Add to Home Screen (iOS Safari) or ⋮ → Install app (Android Chrome) to get a full-screen app that also works offline. Progress saves to `localStorage`, and the city keeps earning while you're away (up to 8h).
+## History
 
-## The loop
-
-1. **Build.** Homes give citizens, who pay tax and staff workplaces. Farms feed them. Chapels and beauty keep them happy.
-2. **Place cleverly.** This is where the creativity is. Streets give +10%. Markets, granaries, banks, dye works, mills and libraries boost their neighbours. Workshops inspire each other. Quarries and dye works are ugly. Gardens, cypresses, fountains and statues raise beauty, and beauty raises the taxes of nearby homes. A heat map and a radius preview appear while you place.
-3. **Tap bubbles.** Buildings periodically offer a bonus. Rare gold ⭐ bubbles pay 6×.
-4. **Fulfil commissions.** Patrons (the Priori, Cosimo, Ficino, …) send three rolling goals with rewards. The first eight form a tutorial.
-5. **Research.** Spend Ingegno 💡 in a 36-node tech tree: 6 branches (Commerce, Guilds, Land & City, Faith, Humanism, Engineering) × 6 tiers, with cross-branch prerequisites. After that, Mecenatismo is an endless +5%-per-level sink.
-6. **Advance eras.** Art 🎨, wonders, research and upgrades give Prestige ⭐. That moves you through Trecento → Early Quattrocento → High Renaissance → Medici Golden Age, and each era opens deeper research tiers.
-7. **Raise the 10 wonders.** Orsanmichele, Santa Croce, the Baptistery, Giotto's Campanile, Ponte Vecchio, Palazzo Medici, the Uffizi, the Duomo, Palazzo Pitti and Leonardo's studio. Building all ten wins the game, and you can keep playing as a sandbox.
-
-Upgrades (★→★★★) add floors and output. Each copy of a building costs more than the last (per-category growth), which favours upgrading and specialised districts over spam.
-
-## Controls
-
-| | Touch | Mouse / keys |
-|---|---|---|
-| Pan | drag | drag, WASD |
-| Zoom | pinch | wheel |
-| Rotate | two-finger twist, ⟲ ⟳ buttons | right-drag, Q/E |
-| Place | tap; drag to paint streets and gardens | click / drag |
-| Rotate building | ⟳ in the placing bar | R |
+The visitors are based on real events and people, and each ends with a "True story?" note. A few characters are invented to stand in for ordinary Florentines: Tessa, Beppe and Ser Agnolo. Prices, dates of commissions and the size of everything bend to suit the game.
 
 ## Code
 
-- `src/data.js`: resources, 40 buildings, 36 techs, eras (all the tuning lives here)
-- `src/game.js`: simulation, adjacency bonuses, commissions, save/offline (no rendering)
-- `src/models.js`: procedural vertex-coloured models, merged into one geometry per building
-- `src/render.js`: terrain, Arno, walls, countryside, ghost/heat-map overlays, bubbles, walking citizens, boats
-- `src/ui.js`, `style.css`: HUD, build drawer, inspector, tech tree, commissions, modals
-- `src/main.js`: input gestures and wiring
-- `vendor/three.module.min.js`: three.js r170 (MIT)
+Plain ES modules and a vendored three.js; no build step. Serve the folder with any static server, for example `python3 -m http.server`.
 
-The debug handle `window.medici` exposes `{ game, world, ui, app }`.
+| File | What it holds |
+| --- | --- |
+| `src/data.js` | Buildings, inventions, artists, deeds, patterns, chapters |
+| `src/story.js` | Characters, visitors, gossip |
+| `src/game.js` | The rules. No DOM, no three.js |
+| `src/models.js`, `src/render.js` | Procedural buildings and the 3D world |
+| `src/art.js` | Portraits, icons and the Medici arms, drawn as SVG |
+| `src/ui.js`, `src/main.js` | Interface, touch controls, game flow |
+| `src/audio.js` | Synthesised sounds and the lute |
+| `src/cloud.js` | Optional save sync when hosted as a Claude artifact |

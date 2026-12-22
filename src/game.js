@@ -1,19 +1,23 @@
-// Game state and simulation. No rendering code here.
-import { RES_KEYS, BUILDINGS, BUILDING_LIST, TECHS, TECH_LIST, ERAS, ECON, PATRONS, LANDMARKS, RES } from './data.js';
+// Rules and state. No rendering here: the world and UI listen to events.
+import { REACH, LIKE_CAP, STAT, BUILDINGS, CREWS, TECHS, TECH_LIST, ARTISTS, ARTIST, DEEDS, DEED_SCALE, PATTERNS, DOME, CHAPTERS, CHURCHES, PALACES } from './data.js';
+import { EVENTS } from './story.js';
 
-export const N = 40;                 // map is N×N tiles
-const SAVE_KEY = 'medici-builder-save-v1';
-const MAX_LEVEL = 3;
+export const N = 30;                       // the map is N×N tiles, clipped by the city walls
+export const RIVER_HALF = 1.35;
+export const riverCenter = x => 20 + 1.3 * Math.sin(x * 0.2 + 0.4) + 0.5 * Math.sin(x * 0.45 + 2);
+export const wallR = 14.6;
+export const wallNorm = (x, z) => Math.pow(Math.abs(x - 15) / wallR, 3.2) + Math.pow(Math.abs(z - 15) / wallR, 3.2);
 
-export function riverCenter(x) {
-  return 23 + 2.4 * Math.sin(x * 0.16 + 0.6) + 1.1 * Math.sin(x * 0.41 + 2.0);
-}
-export const RIVER_HALF = 1.6;
+const SAVE = { story: 'medici-story-v2', ideal: 'medici-ideal-v2' }, SNAP = 'medici-story-v2-chapter';
+const START = { casa: 7, podere: 2, mercato: 1, cappella: 1, cipresso: 6 };   // the first buildings don't raise prices
+const BASE_PEOPLE = -20;                   // townsfolk already busy at the start
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* storage unavailable */ } },
+  del(k) { try { localStorage.removeItem(k); } catch (e) { /* storage unavailable */ } },
+};
 
-export const levelProd = l => 1 + 0.6 * (l - 1);
-export const levelPeople = l => 1 + 0.5 * (l - 1);
-
-function mulberry(seed) {
+export function mulberry(seed) {
   return () => {
     seed |= 0; seed = seed + 0x6D2B79F5 | 0;
     let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
@@ -21,612 +25,482 @@ function mulberry(seed) {
     return ((t ^ t >>> 14) >>> 0) / 4294967296;
   };
 }
-
-export function fmt(n) {
-  const a = Math.abs(n);
-  if (a >= 1e9) return (n / 1e9).toFixed(1).replace(/\.0$/, '') + 'B';
-  if (a >= 1e6) return (n / 1e6).toFixed(a >= 1e7 ? 0 : 1).replace(/\.0$/, '') + 'M';
-  if (a >= 1e4) return (n / 1e3).toFixed(0) + 'k';
-  if (a >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'k';
-  if (a >= 100 || Number.isInteger(n)) return Math.floor(n).toString();
-  return n.toFixed(a >= 10 ? 0 : 1);
-}
+export const fmt = n => {
+  const r = Math.abs(n) < 10 ? Math.round(n * 2) / 2 : Math.round(n);
+  return Math.abs(r) >= 10000 ? (r / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : r.toLocaleString('en-US');
+};
+export const signed = n => (n >= 0 ? '+' : '−') + fmt(Math.abs(n));
 
 export class Game {
   constructor() {
-    this.listeners = {};
-    this.water = new Uint8Array(N * N);
+    this.listeners = {}; this.slot = 'story';
+    this.water = new Uint8Array(N * N); this.land = new Uint8Array(N * N);
     for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
       if (Math.abs(z + 0.5 - riverCenter(x + 0.5)) < RIVER_HALF) this.water[z * N + x] = 1;
+      if (wallNorm(x + 0.5, z + 0.5) < 0.93) this.land[z * N + x] = 1;
     }
     this.newGame();
   }
-
   on(ev, fn) { (this.listeners[ev] ??= []).push(fn); }
   emit(ev, ...a) { for (const fn of this.listeners[ev] ?? []) fn(...a); }
 
-  newGame() {
-    this.s = {
-      res: { florins: 180, food: 60, stone: 25, wool: 0, cloth: 0, faith: 0, art: 0, ideas: 0 },
-      pop: 0, prestige: 0, era: 1, techs: [], buildings: [], nextUid: 1,
-      quests: [], tutorial: 0, stats: { built: 0, collected: 0, questsDone: 0 },
-      time: Date.now(), won: false,
+  newGame(mode = 'story') {
+    const s = this.s = {
+      v: 2, mode, ch: 1, turn: 1, g: 52, i: 0, fav: 42, bonusS: 0, inc: 0, bread: 0, uid: 1, buildings: [], techs: [],
+      works: [], jobs: [], gifts: [], muse: [], architect: false, dome: 0, domeDisc: 0, seen: [], patterns: [], deed: false, built: 0,
+      loans: [], event: null, laurels: [], got: [false, false, false], names: 0, pnames: 0, ended: false, undoable: [],
     };
     this.reindex();
-    this.place('palazzoVecchio', 19, 12, 0, true);
-    for (let x = 17; x <= 22; x++) this.place('piazza', x, 14, 0, true);
-    this.fillQuests();
+    const put = (t, x, z, rot = 0) => this.raw(t, x, z, rot);
+    put('palazzoVecchio', 15, 13); put('duomo', 13, 5, 3); put('battistero', 10, 6, 1);
+    for (let z = 15; z < 26; z++) if (this.water[z * N + 13]) put('pontevecchio', 13, z, 1);
+    for (const [x, z] of [[17, 9], [18, 9], [18, 10], [11, 11], [11, 12], [18, 13], [12, 24]]) put('casa', x, z);
+    put('mercato', 12, 14); put('podere', 21, 24); put('podere', 19, 24); put('cappella', 17, 11);
+    for (const [x, z] of [[9, 9], [10, 9], [17, 6], [17, 7], [15, 24], [16, 24]]) put('cipresso', x, z);
+    if (mode === 'free') {
+      Object.assign(s, { ch: 5, g: 1e6, techs: TECH_LIST.map(t => t.id), architect: true, gifts: ARTISTS.filter(a => a.build).map(a => a.build), bread: 1e4 });
+    }
+    this.recompute();
+    if (mode === 'story') { this.pickEvent(); if (this.listeners.build) this.snapshot(); }
   }
+  get chapter() { return CHAPTERS[this.s.ch]; }
+  get year() { return this.chapter.years[Math.min(this.s.turn, this.chapter.years.length) - 1]; }
+  get nextYear() { return this.chapter.years[this.s.turn] ?? null; }
+  get turnsLeft() { return this.chapter.years.length - this.s.turn; }
+  get free() { return this.s.mode === 'free'; }
 
+  // ── map ──
   reindex() {
-    this.grid = new Int32Array(N * N);
-    this.byUid = new Map();
-    for (const b of this.s.buildings) {
-      this.byUid.set(b.uid, b);
-      this.forFoot(b, (x, z) => { this.grid[z * N + x] = b.uid; });
-    }
-    this.techSet = new Set(this.s.techs);
+    this.grid = new Int32Array(N * N); this.byUid = new Map();
+    for (const b of this.s.buildings) this.stamp(b, b.uid);
     this.recompute();
   }
-
-  forFoot(b, fn) {
-    const s = BUILDINGS[b.type].size;
-    for (let z = b.z; z < b.z + s; z++) for (let x = b.x; x < b.x + s; x++) fn(x, z);
+  stamp(b, v) {
+    const n = BUILDINGS[b.type].size;
+    for (let z = b.z; z < b.z + n; z++) for (let x = b.x; x < b.x + n; x++) this.grid[z * N + x] = v;
+    if (v) this.byUid.set(b.uid, b); else this.byUid.delete(b.uid);
   }
-
-  // ── Queries ──
-  isUnlocked(type) {
-    const d = BUILDINGS[type];
-    return !d.tech || this.techSet.has(d.tech);
-  }
-  count(type) { let c = 0; for (const b of this.s.buildings) if (b.type === type) c++; return c; }
-  at(x, z) { if (x < 0 || z < 0 || x >= N || z >= N) return null; const u = this.grid[z * N + x]; return u ? this.byUid.get(u) : null; }
+  at(x, z) { return x < 0 || z < 0 || x >= N || z >= N ? null : this.byUid.get(this.grid[z * N + x]) ?? null; }
   isWater(x, z) { return x >= 0 && z >= 0 && x < N && z < N && this.water[z * N + x] === 1; }
-
-  costOf(type, level = 1) {
-    const d = BUILDINGS[type];
-    const out = {};
-    // new building: grows with how many you own; upgrade to level 2: ×1.5, level 3: ×3 of base
-    const k = level === 1 ? Math.pow(d.growth, this.count(type)) : 1.5 * (level - 1);
-    for (const r in d.cost) out[r] = Math.ceil(d.cost[r] * k * (1 + (this.costMult[r] ?? 0)));
-    return out;
-  }
-  canAfford(cost) { for (const r in cost) if (this.s.res[r] < cost[r]) return false; return true; }
-  pay(cost) { for (const r in cost) this.s.res[r] -= cost[r]; }
-
-  canPlace(type, x0, z0) {
-    const d = BUILDINGS[type];
-    if (!this.isUnlocked(type)) return { ok: false, reason: 'Not yet researched' };
-    if (d.unique && this.count(type) > 0) return { ok: false, reason: 'Already built' };
-    let nearWater = false;
-    for (let z = z0; z < z0 + d.size; z++) for (let x = x0; x < x0 + d.size; x++) {
-      if (x < 0 || z < 0 || x >= N || z >= N) return { ok: false, reason: 'Outside the walls' };
-      if (this.grid[z * N + x]) return { ok: false, reason: 'Occupied' };
-      const w = this.water[z * N + x];
-      if (d.onWater && !w) return { ok: false, reason: 'Must be built on the Arno' };
-      if (!d.onWater && w) return { ok: false, reason: 'Cannot build on water' };
-    }
-    if (d.nearWater) {
-      for (let i = -1; i <= d.size && !nearWater; i++) {
-        if (this.isWater(x0 + i, z0 - 1) || this.isWater(x0 + i, z0 + d.size) ||
-            this.isWater(x0 - 1, z0 + i) || this.isWater(x0 + d.size, z0 + i)) nearWater = true;
-      }
-      if (!nearWater) return { ok: false, reason: 'Must touch the river' };
-    }
-    if (!this.canAfford(this.costOf(type))) return { ok: false, reason: 'Not enough resources', poor: true };
-    return { ok: true };
-  }
-
-  // ── Actions ──
-  place(type, x0, z0, rot = 0, free = false) {
-    let paid = {};
-    if (!free) {
-      const c = this.canPlace(type, x0, z0);
-      if (!c.ok) return null;
-      paid = this.costOf(type);
-      this.pay(paid);
-    }
-    const d = BUILDINGS[type];
-    const b = { uid: this.s.nextUid++, type, x: x0, z: z0, level: 1, rot, paid, bt: 0, bnext: 20 + Math.random() * 20, ready: 0, v: Math.floor(Math.random() * 4) };
-    this.s.buildings.push(b);
-    this.byUid.set(b.uid, b);
-    this.forFoot(b, (x, z) => { this.grid[z * N + x] = b.uid; });
-    if (d.prestige && !free) this.addPrestige(d.prestige);
-    if (!free) this.s.stats.built++;
-    this.recompute();
-    this.emit('build', b);
-    if (d.unique && !free) this.emit('wonder', b);
-    this.checkWin();
+  raw(type, x, z, rot = 0) {
+    const s = this.s, b = { uid: s.uid++, type, x, z, rot, v: Math.floor(Math.random() * 6), t: s.ch * 100 + s.turn };
+    s.buildings.push(b); this.stamp(b, b.uid);
     return b;
   }
+  count(type) { let c = 0; for (const b of this.s.buildings) if (b.type === type) c++; return c; }
+  has(id) { return this.s.techs.includes(id); }
+  unlocked(type) { const d = BUILDINGS[type]; return !d.tech || this.has(d.tech); }
 
-  remove(uid) {
-    const b = this.byUid.get(uid);
-    if (!b || b.type === 'palazzoVecchio') return null;
-    const refund = {};
-    const c = b.paid ?? this.costOf(b.type);
-    for (const r in c) refund[r] = Math.floor(c[r] * 0.5);
-    for (const r in refund) this.s.res[r] += refund[r];
-    this.forFoot(b, (x, z) => { this.grid[z * N + x] = 0; });
-    this.s.buildings.splice(this.s.buildings.indexOf(b), 1);
-    this.byUid.delete(uid);
-    this.recompute();
-    this.emit('remove', b);
-    return refund;
+  static dist(ax, az, as, bx, bz, bs) {
+    return Math.max(0, bx - (ax + as - 1), ax - (bx + bs - 1), bz - (az + as - 1), az - (bz + bs - 1));
   }
-
-  canUpgrade(b) {
-    const d = BUILDINGS[b.type];
-    return !d.unique && !d.paint && d.cat !== 'decor' && b.level < MAX_LEVEL && Object.keys(d.cost).length > 0;
-  }
-  upgrade(uid) {
-    const b = this.byUid.get(uid);
-    if (!b || !this.canUpgrade(b)) return false;
-    const cost = this.costOf(b.type, b.level + 1);
-    if (!this.canAfford(cost)) return false;
-    this.pay(cost);
-    b.level++;
-    this.addPrestige(5 * b.level);
-    this.recompute();
-    this.emit('upgrade', b);
-    return true;
-  }
-
-  techState(id) {
-    const t = TECHS[id];
-    if (this.techSet.has(id)) return 'done';
-    if (t.era > this.s.era) return 'era';
-    if (!t.req.every(r => this.techSet.has(r))) return 'locked';
-    return this.canAfford(t.cost) ? 'ready' : 'poor';
-  }
-  research(id) {
-    const st = this.techState(id);
-    if (st !== 'ready') return false;
-    const t = TECHS[id];
-    this.pay(t.cost);
-    this.s.techs.push(id);
-    this.techSet.add(id);
-    this.addPrestige(10 * t.tier);
-    this.recompute();
-    this.emit('tech', t);
-    return true;
-  }
-
-  // ── Mecenatismo (repeatable research once the tree is complete) ──
-  patronageCost() {
-    const n = this.s.patronage ?? 0;
-    return { ideas: Math.round(5000 * 1.5 ** n), florins: Math.round(25000 * 1.5 ** n) };
-  }
-  patronageState() {
-    if (this.s.techs.length < TECH_LIST.length) return 'locked';
-    return this.canAfford(this.patronageCost()) ? 'ready' : 'poor';
-  }
-  buyPatronage() {
-    if (this.patronageState() !== 'ready') return false;
-    this.pay(this.patronageCost());
-    this.s.patronage = (this.s.patronage ?? 0) + 1;
-    this.addPrestige(250 * this.s.patronage);
-    this.recompute();
-    this.emit('tech', { name: `Mecenatismo ${this.s.patronage}`, unlock: [] });
-    return true;
-  }
-
-  addPrestige(n) { this.s.prestige += n; }
-
-  // ── Derived state ──
-  recompute() {
-    const s = this.s;
-    // global multipliers from techs and wonders
-    this.gmult = {}; this.costMult = {}; this.bmult = {}; this.techHappy = 0;
-    for (const r of RES_KEYS) this.gmult[r] = 1;
-    for (const id of s.techs) {
-      const t = TECHS[id];
-      for (const r in t.mult) this.gmult[r] += t.mult[r];
-      for (const r in t.costMult) this.costMult[r] = (this.costMult[r] ?? 0) + t.costMult[r];
-      for (const k in t.bmult) this.bmult[k] = (this.bmult[k] ?? 0) + t.bmult[k];
-      this.techHappy += t.happy;
-    }
-    // Mecenatismo: endless patronage research, +5% to every resource per level
-    for (const r of RES_KEYS) this.gmult[r] += 0.05 * (s.patronage ?? 0);
-    // beauty field
-    const beauty = this.beauty = new Float32Array(N * N);
-    for (const b of s.buildings) {
-      const d = BUILDINGS[b.type];
-      if (d.global) for (const r in d.global) this.gmult[r] += d.global[r];
-      if (!d.beauty) continue;
-      const R = d.beautyR;
-      for (let z = Math.max(0, b.z - R); z < Math.min(N, b.z + d.size + R); z++)
-        for (let x = Math.max(0, b.x - R); x < Math.min(N, b.x + d.size + R); x++) beauty[z * N + x] += d.beauty;
-    }
-    // per building multiplier
-    this.cap = 0; this.jobs = 0; this.buildHappy = 0; this.housingW = 0; this.housingBeauty = 0;
-    for (const b of s.buildings) {
-      const d = BUILDINGS[b.type];
-      const { m, bonus, beauty: bv } = this.bonusFor(b);
-      b.bonus = bonus;
-      if (d.housing) {
-        b.beauty = bv;
-        const h = d.housing * levelPeople(b.level);
-        this.cap += h; this.housingW += h * m; this.housingBeauty += bv * h;
-      }
-      b.mult = m;
-      this.jobs += d.workers * levelPeople(b.level);
-      this.buildHappy += d.happy;
-    }
-    this.avgBeauty = this.cap ? this.housingBeauty / this.cap : 0;
-    this.roads = s.buildings.filter(b => BUILDINGS[b.type].road);
-    this.updateHappiness();
-  }
-
-  // multiplier and its breakdown for a building (real or hypothetical)
-  bonusFor(b) {
-    const d = BUILDINGS[b.type];
-    const bonus = [];
-    let m = 1 + (this.bmult[b.type] ?? 0);
-    if (this.bmult[b.type]) bonus.push(['Research', this.bmult[b.type]]);
-    if (!d.road && d.cat !== 'decor' && this.touchesRoad(b)) { m += 0.1; bonus.push(['Street', 0.1]); }
-    for (const o of this.s.buildings) {
-      if (o === b) continue;
-      const od = BUILDINGS[o.type];
-      for (const bo of od.boosts) {
-        if (bo.targets.includes(b.type) && this.dist(b, o) <= bo.radius) { m += bo.mult; bonus.push([od.name, bo.mult]); }
-      }
-    }
-    let bv = 0;
-    if (d.housing) {
-      let n = 0;
-      this.forFoot(b, (x, z) => { bv += this.beauty[z * N + x]; n++; });
-      bv /= n;
-      const bm = Math.max(-0.3, Math.min(0.6, bv * 0.05));
-      if (bm) { m += bm; bonus.push(['Beauty', bm]); }
-    }
-    return { m: Math.max(0.1, m), bonus, beauty: bv };
-  }
-
-  dist(a, b) {
-    // Chebyshev distance between footprints
-    const sa = BUILDINGS[a.type].size, sb = BUILDINGS[b.type].size;
-    const dx = Math.max(0, b.x - (a.x + sa - 1), a.x - (b.x + sb - 1));
-    const dz = Math.max(0, b.z - (a.z + sa - 1), a.z - (b.z + sb - 1));
-    return Math.max(dx, dz);
-  }
-
-  touchesRoad(b) {
-    const s = BUILDINGS[b.type].size;
-    for (let i = 0; i < s; i++) {
-      for (const [x, z] of [[b.x + i, b.z - 1], [b.x + i, b.z + s], [b.x - 1, b.z + i], [b.x + s, b.z + i]]) {
-        const o = this.at(x, z);
-        if (o && BUILDINGS[o.type].road) return true;
-      }
-    }
+  river(x, z, n) {
+    for (let i = -1; i <= n; i++) if (this.isWater(x + i, z - 1) || this.isWater(x + i, z + n) || this.isWater(x - 1, z + i) || this.isWater(x + n, z + i)) return true;
     return false;
   }
 
-  updateHappiness() {
-    const s = this.s;
-    const parts = [['Base', 45]];
-    const need = Math.max(1, s.pop) * ECON.faithPerCitizen;
-    const cov = Math.min(1, (this.faithRate ?? 0) / need);
-    parts.push(['Faith', Math.round(25 * cov)]);
-    parts.push(['Beauty', Math.round(Math.max(-15, Math.min(20, this.avgBeauty * 3)))]);
-    const bh = Math.min(30, this.buildHappy + this.techHappy);
-    if (bh) parts.push(['Wonders & civic', bh]);
-    if (this.starving) parts.push(['Hunger', -30]);
-    const crowd = Math.round(Math.min(35, Math.max(0, (s.pop - 150) / 35)));
-    if (crowd) parts.push(['Crowding', -crowd]);
-    this.happyParts = parts;
-    this.happiness = Math.max(0, Math.min(100, parts.reduce((a, p) => a + p[1], 0)));
+  // ── numbers ──
+  baseStat(d, k) {
+    let v = d[k] + (this.mod[d.tag]?.[k] ?? 0);
+    if (d.work && k === 's' && this.workMult) v *= 1 + this.workMult;
+    return v;
   }
-
-  // Theoretical output of one building per second (for UI and bubbles)
-  outputOf(b) {
-    const d = BUILDINGS[b.type];
-    const out = {};
-    const lf = levelProd(b.level);
-    for (const r in d.prod) out[r] = d.prod[r] * lf * b.mult * this.gmult[r];
-    if (d.housing) {
-      const share = this.cap ? this.s.pop / this.cap : 0;
-      out.florins = (out.florins ?? 0) + d.housing * levelPeople(b.level) * share * this.taxRate() * b.mult * this.gmult.florins;
+  // stats of a building of this type standing here, with the neighbours that matter
+  evaluate(type, x, z, self = 0) {
+    const d = BUILDINGS[type], links = [], n = {};
+    for (const o of this.s.buildings) {
+      if (o.uid === self) continue;
+      const od = BUILDINGS[o.type];
+      if (Game.dist(x, z, d.size, o.x, o.z, od.size) > REACH) continue;
+      n[od.tag] = (n[od.tag] ?? 0) + 1;
+      const w = od.rival ? (d.rival ? 0 : -2) : d.likes[od.tag];
+      if (w && n[od.tag] <= LIKE_CAP) links.push({ uid: o.uid, n: w });
     }
-    return out;
+    if (this.river(x, z, d.size)) { n.river = 1; if (d.likes.river) links.push({ river: true, n: d.likes.river }); }
+    const st = {};
+    for (const k in STAT) st[k] = this.baseStat(d, k);
+    const raw = st[d.main] + links.reduce((a, l) => a + l.n, 0);
+    st[d.main] = Math.max(0, raw);
+    return { st, raw, links, n };
   }
-  taxRate() { return ECON.taxPerCitizen * (0.4 + this.happiness / 100); }
-
-  // ── Simulation ──
-  tick(dt) {
-    const s = this.s, res = s.res;
-    const staffing = this.jobs > 0 ? Math.min(1, s.pop / this.jobs) : 1;
-    this.staffing = staffing;
-    const flow = this.flow ??= Object.fromEntries(RES_KEYS.map(r => [r, 0]));
-    let faith = 0;
+  recompute() {
+    const s = this.s;
+    this.mod = {}; this.crewMore = 0; this.domeDisc = s.domeDisc; this.deedMult = 1; this.workMult = 0; this.allMult = 1;
+    for (const id of s.techs) {
+      const t = TECHS[id];
+      for (const tag in t.mod) { const m = this.mod[tag] ??= {}; for (const k in t.mod[tag]) m[k] = (m[k] ?? 0) + t.mod[tag][k]; }
+      this.crewMore += t.crew ?? 0; this.domeDisc += t.dome ?? 0; this.workMult += t.work ?? 0; this.allMult += t.all ?? 0;
+      if (t.deed) this.deedMult *= t.deed;
+    }
+    const T = this.total = { g: s.inc, s: s.bonusS, i: 0, f: 0, p: BASE_PEOPLE, b: s.bread };
+    this.towers = 0;
     for (const b of s.buildings) {
       const d = BUILDINGS[b.type];
-      const lf = levelProd(b.level);
-      let eff = d.workers ? staffing : 1;
-      for (const r in d.cons) {
-        const need = d.cons[r] * lf * dt * eff;
-        if (need > 0 && res[r] < need) eff *= res[r] / need;
-      }
-      for (const r in d.cons) {
-        const c = d.cons[r] * lf * dt * eff;
-        res[r] -= c; flow[r] -= c;
-      }
-      for (const r in d.prod) {
-        const p = d.prod[r] * lf * eff * b.mult * this.gmult[r] * dt;
-        res[r] += p; flow[r] += p;
-        if (r === 'art') s.prestige += p;
-        if (r === 'faith') faith += p / dt;
-      }
-      b.eff = eff;
-      // collectible bubbles
-      if (!b.ready && (Object.keys(d.prod).length || d.housing)) {
-        b.bt += dt;
-        if (b.bt >= b.bnext) {
-          b.bt = 0; b.bnext = 25 + Math.random() * 25;
-          b.ready = Math.random() < 0.05 ? 2 : 1;
-          this.emit('bubble', b);
-        }
-      }
+      const e = this.evaluate(b.type, b.x, b.z, b.uid);
+      b._ = e;
+      if (d.rival) { this.towers++; continue; }
+      for (const k in T) T[k] += e.st[k];
     }
-    this.faithRate = this.faithRate === undefined ? faith : this.faithRate * 0.9 + faith * 0.1;
-
-    // taxes
-    if (this.cap > 0) {
-      const tax = this.housingW * (s.pop / this.cap) * this.taxRate() * this.gmult.florins * dt;
-      res.florins += tax; flow.florins += tax;
+    for (const id of s.works) if (ARTIST[id].s) T.s += ARTIST[id].s * (1 + this.workMult);
+    for (let k = 1; k <= s.dome; k++) T.s += DOME[k].s;
+    for (const k of ['g', 's', 'i']) T[k] = Math.round(T[k] * this.allMult);
+    const good = T.f <= 4 ? T.f : 4 + (T.f - 4) * 0.4;      // the tenth church impresses less than the first
+    this.favParts = [['Churches, hospitals and good works', Math.round(good * 2) / 2], [`${this.chapter.rival} whispering`, -this.chapter.press]];
+    if (this.towers) this.favParts.push([`Rival houses (${this.towers})`, -this.towers]);
+    if (T.b < 0) this.favParts.push(['Hungry citizens', -Math.ceil(-T.b / 2)]);
+    if (T.p < 0) this.favParts.push(['Workshops without hands', -Math.ceil(-T.p / 3)]);
+    T.f = this.favParts.reduce((a, p) => a + p[1], 0);
+    this.checkGoals();
+  }
+  cost(type) {
+    const d = BUILDINGS[type];
+    const n = Math.max(0, this.count(type) - (START[type] ?? 0));
+    return Math.round(d.cost * (d.cost < 10 ? 1 + 0.09 * n : 1 + 0.15 * n + 0.012 * n * n));
+  }
+  // what the whole city gains if this is built here
+  preview(type, x, z) {
+    const d = BUILDINGS[type], e = this.evaluate(type, x, z);
+    const delta = { ...e.st }, touched = [];
+    for (const o of this.s.buildings) {
+      const od = BUILDINGS[o.type];
+      if (od.rival) continue;
+      const w = od.likes[d.tag];
+      if (!w || (o._.n[d.tag] ?? 0) >= LIKE_CAP || Game.dist(x, z, d.size, o.x, o.z, od.size) > REACH) continue;
+      const diff = Math.max(0, o._.raw + w) - Math.max(0, o._.raw);
+      if (diff) { delta[od.main] += diff; touched.push({ uid: o.uid, n: diff, k: od.main }); }
     }
-    // food
-    const eat = s.pop * ECON.foodPerCitizen * dt;
-    if (res.food >= eat) { res.food -= eat; flow.food -= eat; this.starving = false; }
-    else { flow.food -= res.food; res.food = 0; this.starving = s.pop > 0; }
-    // population
-    if (this.starving) s.pop = Math.max(0, s.pop - Math.max(0.2, s.pop * 0.02) * dt);
-    else if (this.happiness < 30) s.pop = Math.max(Math.min(s.pop, this.cap * 0.6), s.pop - 0.2 * dt);
-    else if (s.pop < this.cap) s.pop = Math.min(this.cap, s.pop + (0.4 + (this.cap - s.pop) * 0.04) * dt);
-    if (s.pop > this.cap) s.pop = Math.max(this.cap, s.pop - 1 * dt);
-    this.updateHappiness();
-
-    // rates & periodic checks
-    this.rateT = (this.rateT ?? 0) + dt;
-    if (this.rateT >= 1) {
-      this.rates = {};
-      for (const r of RES_KEYS) { this.rates[r] = flow[r] / this.rateT; flow[r] = 0; }
-      this.rateT = 0;
-      this.checkEra();
-      this.checkQuests();
+    const worth = delta.g + delta.s + delta.i * 1.5 + delta.b * 0.8 + delta.f * 3;
+    return { delta, links: e.links, touched, worth, main: d.main };
+  }
+  fits(type, x0, z0) {
+    const d = BUILDINGS[type];
+    for (let z = z0; z < z0 + d.size; z++) for (let x = x0; x < x0 + d.size; x++) {
+      if (x < 0 || z < 0 || x >= N || z >= N || !this.land[z * N + x]) return 'Outside the city walls';
+      if (this.water[z * N + x]) return 'That is the river';
+      if (this.grid[z * N + x]) return 'Something already stands here';
     }
+    if (d.shore && !this.river(x0, z0, d.size)) return 'A mill must touch the river';
+    return '';
+  }
+  lack(type) {
+    const d = BUILDINGS[type], T = this.total, gift = this.s.gifts.includes(type);
+    if (d.work) return gift ? null : { why: 'Not yours yet' };
+    if (!this.unlocked(type)) return { why: `Needs the invention "${TECHS[d.tech].name}"`, tech: d.tech };
+    if (this.free) return null;
+    if (!d.easy && this.crews < 1) return { why: 'Your masons have gone home until next turn', crew: true };
+    const c = this.cost(type);
+    if (this.s.g < c) return { why: `You need ${c - Math.floor(this.s.g)} more florins`, money: true };
+    if (d.p < 0 && T.p + d.p < 0) return { why: `Needs ${-d.p} free people. Build a home first`, fix: 'casa' };
+    if (d.b < 0 && T.b + d.b < 0) return { why: `No bread to feed them. Build a farm first`, fix: 'podere' };
+    return null;
+  }
+  // every open spot with its worth, for the green map
+  spots(type) {
+    const out = [];
+    for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) if (this.land[z * N + x] && !this.fits(type, x, z)) out.push({ x, z, w: this.preview(type, x, z).worth });
+    return out;
   }
 
-  checkEra() {
-    const next = ERAS[this.s.era + 1];
-    if (next && this.s.prestige >= next.prestige && this.s.pop >= next.pop) {
-      this.s.era++;
-      const reward = { florins: 300 * this.s.era ** 2, ideas: 40 * this.s.era ** 2 };
-      for (const r in reward) this.s.res[r] += reward[r];
-      this.emit('era', next, reward);
-    }
+  // ── building ──
+  place(type, x, z, rot = 0) {
+    if (this.fits(type, x, z) || this.lack(type)) return null;
+    const d = BUILDINGS[type], s = this.s, gift = d.work;
+    const pv = this.preview(type, x, z);
+    const paid = gift || this.free ? 0 : this.cost(type);
+    s.g -= paid;
+    if (gift) s.gifts.splice(s.gifts.indexOf(type), 1);
+    const b = this.raw(type, x, z, rot);
+    b.paid = paid;
+    if (!gift && !d.easy) s.built++;
+    if (type === 'chiesa') b.name = CHURCHES[s.names++ % CHURCHES.length];
+    if (type === 'palazzo') b.name = PALACES[s.pnames++ % PALACES.length];
+    this.recompute();
+    this.emit('build', b, pv);
+    this.findPatterns();
+    this.save();
+    return b;
   }
-
-  checkWin() {
-    if (this.s.won) return;
-    if (LANDMARKS.every(id => this.count(id) > 0)) { this.s.won = true; this.emit('win'); }
-  }
-
-  // ── Bubbles ──
-  collect(uid) {
+  fresh(b) { return b.paid != null && b.t === this.s.ch * 100 + this.s.turn; }
+  get crewMax() { return CREWS[this.s.ch] + this.crewMore; }
+  get crews() { return Math.max(0, this.crewMax - (this.s.built ?? 0)); }
+  refund(b) { return this.fresh(b) ? b.paid ?? 0 : Math.floor((b.paid ?? 0) / 2); }
+  buyoutCost() { return Math.round(16 * DEED_SCALE[this.s.ch]); }
+  canRemove(b) { const d = BUILDINGS[b.type]; return !d.fixed; }
+  remove(uid) {
     const b = this.byUid.get(uid);
-    if (!b || !b.ready) return null;
-    const out = this.outputOf(b);
-    const k = ECON.bubbleSeconds * (b.ready === 2 ? 6 : 1) * Math.max(0.5, b.eff ?? 1);
-    const reward = {};
-    for (const r in out) if (out[r] > 0) reward[r] = Math.max(1, Math.round(out[r] * k));
-    if (!Object.keys(reward).length) reward.florins = 2;
-    if (b.ready === 2) reward.ideas = (reward.ideas ?? 0) + Math.max(5, Math.round((this.rates?.ideas ?? 1) * 30));
-    for (const r in reward) {
-      this.s.res[r] += reward[r];
-      if (r === 'art') this.s.prestige += reward[r];
+    if (!b || !this.canRemove(b)) return false;
+    const d = BUILDINGS[b.type], s = this.s;
+    if (d.rival) { const c = this.buyoutCost(); if (s.g < c) return false; s.g -= c; s.fav = Math.min(100, s.fav + 2); }
+    else if (d.work) s.gifts.push(b.type);       // masterpieces are carried, never lost
+    else if (!this.free) { s.g += this.refund(b); if (this.fresh(b) && !d.easy) s.built = Math.max(0, s.built - 1); }
+    this.drop(b);
+    this.save();
+    return true;
+  }
+  drop(b) {
+    this.stamp(b, 0);
+    this.s.buildings.splice(this.s.buildings.indexOf(b), 1);
+    this.recompute();
+    this.emit('remove', b);
+  }
+  findPatterns() {
+    for (const p of PATTERNS) {
+      if (this.s.patterns.includes(p.id)) continue;
+      const b = this.s.buildings.find(b => BUILDINGS[b.type].tag === p.on && p.test(b._.n));
+      if (!b) continue;
+      this.s.patterns.push(p.id);
+      const k = this.s.ch, reward = { s: 4 + 4 * k, g: Math.round(12 * DEED_SCALE[k]), i: 2 + 2 * k };
+      this.s.bonusS += reward.s; this.s.g += reward.g; this.s.i += reward.i;
+      this.recompute();
+      this.emit('pattern', p, b, reward);
     }
-    const gold = b.ready === 2;
-    b.ready = 0; b.bt = 0;
-    this.s.stats.collected++;
-    this.emit('collect', b, reward, gold);
-    return reward;
   }
 
-  // ── Commissions ──
-  questValue(q) {
+  // ── inventions ──
+  techState(id) {
+    const t = TECHS[id];
+    if (this.has(id)) return 'done';
+    if (!t.req.every(r => this.has(r)) || t.ch > this.s.ch) return 'locked';
+    return this.s.i >= t.price ? 'ready' : 'poor';
+  }
+  research(id) {
+    if (this.techState(id) !== 'ready') return false;
+    this.s.i -= TECHS[id].price; this.s.techs.push(id);
+    this.recompute(); this.emit('tech', TECHS[id]); this.save();
+    return true;
+  }
+
+  // ── artists ──
+  artistCost(a) { return Math.round(a.cost * (this.s.muse.includes(a.id) ? 0.5 : 1)); }
+  artistState(a) {
     const s = this.s;
-    switch (q.kind) {
-      case 'build': return this.count(q.type) - q.base;
-      case 'pop': return s.pop;
-      case 'tech': return s.techs.length - q.base;
-      case 'have': return s.res[q.res];
-      case 'prestige': return s.prestige;
-      case 'happy': return this.happiness;
-      case 'collect': return s.stats.collected - q.base;
-      case 'upgrade': return s.buildings.reduce((a, b) => a + b.level - 1, 0) - q.base;
-    }
-    return 0;
+    if (s.works.includes(a.id)) return 'done';
+    if (s.jobs.some(j => j.id === a.id)) return 'busy';
+    if (a.ch > s.ch) return 'later';
+    if (s.jobs.length >= this.count('bottega')) return 'nobottega';
+    return s.g >= this.artistCost(a) ? 'ready' : 'poor';
+  }
+  hire(id) {
+    const a = ARTIST[id];
+    if (this.artistState(a) !== 'ready') return false;
+    this.s.g -= this.artistCost(a); this.s.jobs.push({ id, left: a.turns });
+    this.emit('hire', a); this.save();
+    return true;
+  }
+  owned(type) { return this.count(type) > 0 || this.s.gifts.includes(type) || this.s.jobs.some(j => ARTIST[j.id].build === type); }
+
+  // ── the Dome ──
+  domeState() {
+    const s = this.s, next = DOME[s.dome + 1];
+    if (!next) return { done: true };
+    const cost = this.free ? 0 : Math.round(next.cost * (1 - Math.min(0.6, this.domeDisc)));
+    if (!s.architect) return { next, cost, why: 'Nobody knows how to build it. Yet.' };
+    if (s.domeTurn === s.ch * 100 + s.turn && !this.free) return { next, cost, why: 'The mortar must set. One ring a turn.' };
+    return { next, cost, why: s.g < cost ? `You need ${cost - Math.floor(s.g)} more florins` : '' };
+  }
+  raiseDome() {
+    const st = this.domeState(), s = this.s;
+    if (st.done || st.why) return false;
+    s.g -= st.cost; s.dome++; s.domeTurn = s.ch * 100 + s.turn; s.fav = Math.min(100, s.fav + 5);
+    this.recompute(); this.emit('dome', DOME[s.dome], s.dome); this.save();
+    return true;
   }
 
-  questText(q) {
-    switch (q.kind) {
-      case 'build': return `Build ${q.target > 1 ? q.target + ' × ' : 'a '}${BUILDINGS[q.type].name}`;
-      case 'pop': return `Grow to ${q.target} citizens`;
-      case 'tech': return q.target > 1 ? `Research ${q.target} technologies` : 'Research a technology';
-      case 'have': return `Stockpile ${fmt(q.target)} ${RES[q.res].icon} ${RES[q.res].name}`;
-      case 'prestige': return `Reach ${fmt(q.target)} ⭐ Prestige`;
-      case 'happy': return `Reach ${q.target}% happiness`;
-      case 'collect': return `Collect ${q.target} bonuses from buildings`;
-      case 'upgrade': return `Upgrade buildings ${q.target} times`;
-    }
+  // ── deeds ──
+  deedCost(d) { return Math.round(d.cost * DEED_SCALE[this.s.ch] * this.deedMult); }
+  doDeed(id) {
+    const d = DEEDS.find(o => o.id === id), s = this.s, c = this.deedCost(d);
+    if (s.deed || s.g < c || (d.ch ?? 1) > s.ch) return false;
+    s.g -= c; s.deed = true;
+    if (d.f) s.fav = Math.min(100, s.fav + d.f);
+    if (d.idea) s.i += Math.round(d.idea * DEED_SCALE[s.ch] * 0.8);
+    if (d.loan) s.loans.push({ left: 2, amt: c * 2, ok: Math.random() < 0.75 });
+    if (d.rival) this.changeTowers(-1);
+    this.recompute(); this.emit('deed', d); this.save();
+    return true;
   }
 
-  makeReward(mult = 1) {
-    const r = this.rates ?? {};
-    const era = this.s.era;
-    return {
-      florins: Math.round(Math.max(60 * era, (r.florins ?? 0) * 70) * mult / 5) * 5,
-      ideas: Math.round(Math.max(8 * era, (r.ideas ?? 0) * 50) * mult),
-    };
-  }
-
-  tutorialQuests() {
-    return [
-      { kind: 'build', type: 'casa', target: 3, patron: 'The Priori', flavor: 'Florentines need roofs over their heads.' },
-      { kind: 'build', type: 'podere', target: 1, patron: 'The Contadini', flavor: 'Hungry citizens leave. Plant some grain.' },
-      { kind: 'build', type: 'scuola', target: 1, patron: 'The Signoria', flavor: 'Ingegno powers research. Open an abacus school.' },
-      { kind: 'build', type: 'strada', target: 6, patron: 'The Signoria', flavor: 'Buildings next to streets work 10% better.' },
-      { kind: 'collect', target: 3, patron: 'Giovanni de\' Medici', flavor: 'Tap the bubbles that pop up over your buildings.' },
-      { kind: 'tech', target: 1, patron: 'Brunelleschi', flavor: 'Open the Research book and study something new.' },
-      { kind: 'build', type: 'mercato', target: 1, patron: 'Cosimo de\' Medici', flavor: 'Markets make nearby homes pay more tax.' },
-      { kind: 'pop', target: 40, patron: 'The Priori', flavor: 'A great city needs people.' },
-    ];
-  }
-
-  newQuest() {
+  // ── visitors ──
+  pickEvent() {
     const s = this.s;
-    const tut = this.tutorialQuests();
-    let q;
-    if (s.tutorial < tut.length) {
-      q = { ...tut[s.tutorial++] };
-    } else {
-      const avail = BUILDING_LIST.filter(d => !d.hidden && this.isUnlocked(d.id) && !(d.unique && this.count(d.id)) && !s.quests.some(o => o.type === d.id));
-      const wonders = avail.filter(d => d.unique);
-      const roll = Math.random();
-      if (wonders.length && roll < 0.25) {
-        const d = wonders[Math.floor(Math.random() * wonders.length)];
-        q = { kind: 'build', type: d.id, target: 1, mult: 4 };
-      } else if (roll < 0.62) {
-        const pool = avail.filter(d => !d.unique && d.cat !== 'civic');
-        // favour recently unlocked buildings
-        const weighted = pool.flatMap(d => (d.tech ? Array(1 + TECHS[d.tech].tier) : [0]).fill(d));
-        const d = weighted[Math.floor(Math.random() * weighted.length)];
-        const cheap = (d.cost.florins ?? 0) < 100;
-        q = { kind: 'build', type: d.id, target: cheap ? 2 + Math.floor(Math.random() * 3) : 1, mult: cheap ? 1 : 1.5 };
-      } else if (roll < 0.70) {
-        q = { kind: 'pop', target: Math.ceil((s.pop + 20 + 15 * s.era) / 10) * 10 };
-      } else if (roll < 0.78) {
-        const untaken = TECH_LIST.filter(t => !this.techSet.has(t.id) && t.era <= s.era);
-        if (!untaken.length) return this.newQuestFallback();
-        q = { kind: 'tech', target: 1, mult: 1.2 };
-      } else if (roll < 0.86) {
-        const opts = Object.keys(s.res).filter(r => (this.rates?.[r] ?? 0) > 0.05);
-        if (!opts.length) return this.newQuestFallback();
-        const r = opts[Math.floor(Math.random() * opts.length)];
-        const t = s.res[r] + Math.max(30, (this.rates[r] ?? 0) * 150);
-        q = { kind: 'have', res: r, target: niceRound(t) };
-      } else if (roll < 0.92) {
-        q = { kind: 'happy', target: Math.min(95, Math.max(60, Math.round(this.happiness / 5) * 5 + 10)) };
-      } else if (roll < 0.96) {
-        q = { kind: 'upgrade', target: 2, mult: 1.2 };
-      } else {
-        q = { kind: 'collect', target: 8 };
-      }
+    if (this.free) return;
+    const ok = e => !s.seen.includes(e.id) && (!e.need || this.owned(e.need));
+    const fixed = EVENTS.find(e => e.ch === s.ch && e.at === s.turn && ok(e));
+    if (fixed) { s.event = fixed.id; return; }
+    if (s.ch === 1 && s.turn === 1) return;
+    let pool = EVENTS.filter(e => e.ch === s.ch && !e.at && ok(e));
+    if (!pool.length || Math.random() < 0.35) pool = pool.concat(EVENTS.filter(e => e.any && ok(e)));
+    s.event = pool.length ? pool[Math.floor(Math.random() * pool.length)].id : null;
+  }
+  get event() { return EVENTS.find(e => e.id === this.s.event) ?? null; }
+  scaled(fx, k) { return fx && (k || fx.k) && fx.g ? { ...fx, g: Math.round(fx.g * DEED_SCALE[this.s.ch]) } : fx; }
+  choiceFx(c) { return this.scaled(c.fx, c.k); }
+  affords(c) { const fx = this.choiceFx(c); return !(fx?.g < 0 && this.s.g < -fx.g); }
+  // if you can afford none of the answers, they take whatever you have: nobody gets stuck at the door
+  canChoose(c) { return this.affords(c) || !this.event.choices.some(o => this.affords(o)); }
+  answer(i) {
+    const e = this.event, c = e.choices[i];
+    if (!this.canChoose(c)) return null;
+    const parts = [this.choiceFx(c)];
+    let after = c.after, win = null;
+    if (c.odds) {
+      const [p, a, b, ta, tb] = c.odds;
+      win = Math.random() < p;
+      parts.push(this.scaled(win ? a : b)); after = win ? ta : tb;
     }
-    q.id = Math.random().toString(36).slice(2, 8);
-    q.base = q.kind === 'build' ? this.count(q.type) : q.kind === 'tech' ? s.techs.length : q.kind === 'collect' ? s.stats.collected
-      : q.kind === 'upgrade' ? s.buildings.reduce((a, b) => a + b.level - 1, 0) : 0;
-    q.patron ??= q.type ? PATRONS[BUILDINGS[q.type].cat] : q.kind === 'tech' ? 'Marsilio Ficino' : q.kind === 'happy' ? 'Lorenzo il Magnifico' : 'The Signoria';
-    q.reward = this.makeReward(q.mult ?? 1);
-    if (q.kind === 'build' && BUILDINGS[q.type].unique) q.reward.art = 50 * s.era;
-    return q;
+    const sum = {};
+    for (const fx of parts) if (fx) for (const k in fx) if (k !== 'k') sum[k] = typeof fx[k] === 'number' ? (sum[k] ?? 0) + fx[k] : fx[k];
+    this.apply(sum);
+    this.s.seen.push(e.id); this.s.event = null;
+    this.save();
+    return { after, win, fx: sum, note: e.note, e };
   }
-  newQuestFallback() {
-    const q = { kind: 'collect', target: 5, id: Math.random().toString(36).slice(2, 8), base: this.s.stats.collected, patron: 'Giovanni de\' Medici' };
-    q.reward = this.makeReward(1);
-    return q;
+  apply(fx) {
+    const s = this.s;
+    if (fx.g) s.g = Math.max(0, s.g + fx.g);
+    if (fx.i) s.i = Math.max(0, s.i + fx.i);
+    if (fx.f) s.fav = Math.max(0, Math.min(100, s.fav + fx.f));
+    if (fx.s) s.bonusS += fx.s;
+    if (fx.inc) s.inc += fx.inc;
+    if (fx.b) s.bread += fx.b;
+    if (fx.dome) s.domeDisc += fx.dome;
+    if (fx.architect) s.architect = true;
+    if (fx.muse && !s.muse.includes(fx.muse)) s.muse.push(fx.muse);
+    if (fx.burn) { const b = s.buildings.find(b => b.type === 'statua') ?? s.buildings.find(b => ['giardino', 'fontana'].includes(b.type)); if (b) this.drop(b); }
+    if (fx.tower) this.changeTowers(fx.tower);
+    this.recompute();
   }
-
-  fillQuests() {
-    while (this.s.quests.length < 3) this.s.quests.push(this.newQuest());
-  }
-
-  checkQuests() {
-    let n = 0;
-    for (const q of this.s.quests) {
-      const done = this.questValue(q) >= q.target;
-      if (done && !q.done) { q.done = true; this.emit('questReady', q); }
-      if (q.done) n++;
+  changeTowers(n) {
+    for (; n < 0; n++) { const b = this.s.buildings.find(b => BUILDINGS[b.type].rival); if (!b) break; this.drop(b); }
+    for (; n > 0; n--) {
+      const type = this.chapter.tower;
+      const spots = this.spots('cipresso').map(p => ({ ...p, c: this.s.buildings.filter(b => !BUILDINGS[b.type].rival && BUILDINGS[b.type].cat !== 'fair' && Game.dist(p.x, p.z, 1, b.x, b.z, BUILDINGS[b.type].size) <= REACH).length })).sort((a, b) => b.c - a.c);
+      if (!spots.length) break;
+      const p = spots[Math.floor(Math.random() * Math.min(12, spots.length))];
+      const b = this.raw(type, p.x, p.z);
+      this.recompute(); this.emit('build', b, null); this.emit('rival', b);
     }
-    this.readyQuests = n;
   }
 
-  claim(id) {
-    const i = this.s.quests.findIndex(q => q.id === id);
-    if (i < 0) return null;
-    const q = this.s.quests[i];
-    if (!q.done && this.questValue(q) < q.target) return null;
-    for (const r in q.reward) { this.s.res[r] += q.reward[r]; if (r === 'art') this.s.prestige += q.reward[r]; }
-    this.addPrestige(10 * this.s.era);
-    this.s.stats.questsDone++;
-    this.s.quests.splice(i, 1, this.newQuest());
-    this.checkQuests();
-    this.emit('claim', q);
-    return q.reward;
+  // ── goals ──
+  goalValue(g) {
+    const s = this.s;
+    return { has: () => this.count(g.type), income: () => this.total.g, splendour: () => this.total.s, dome: () => s.dome, favour: () => Math.floor(s.fav), works: () => s.works.length }[g.kind]();
+  }
+  checkGoals() {
+    if (this.free || this.s.ended) return;
+    this.chapter.goals.forEach((g, i) => {
+      const ok = this.goalValue(g) >= g.n;
+      if (g.kind === 'favour') this.s.got[i] = ok;           // judged at the end
+      else if (ok && !this.s.got[i]) { this.s.got[i] = true; this.emit('goal', g); }
+    });
   }
 
-  // ── Persistence ──
-  save() {
-    this.s.time = Date.now();
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify(this.s)); } catch (e) { /* storage unavailable */ }
+  // ── turning the hourglass ──
+  endTurn() {
+    const s = this.s, T = this.total;
+    if (s.event || this.free) return null;
+    const rep = { g: T.g, i: T.i, f: T.f, news: [], from: this.year };
+    s.g += T.g; s.i += T.i;
+    s.fav = Math.max(0, Math.min(100, s.fav + T.f));
+    for (const l of [...s.loans]) if (--l.left <= 0) {
+      s.loans.splice(s.loans.indexOf(l), 1);
+      if (l.ok) s.g += l.amt;
+      rep.news.push(l.ok ? { t: `The king repays you: ${l.amt} florins.`, good: true } : { t: 'The king regrets that he will not be repaying you.', good: false });
+    }
+    for (const j of [...s.jobs]) if (--j.left <= 0) {
+      s.jobs.splice(s.jobs.indexOf(j), 1); s.works.push(j.id);
+      const a = ARTIST[j.id];
+      if (a.build) s.gifts.push(a.build);
+      rep.art = a; (rep.arts ??= []).push(a);
+    }
+    if (s.fav <= 0) { s.g = Math.floor(s.g / 2); s.fav = 30; rep.exile = true; }
+    this.recompute();
+    s.deed = false; s.built = 0;
+    if (s.turn >= this.chapter.years.length) { s.ended = true; this.save(); rep.end = true; return rep; }
+    s.turn++;
+    if (s.turn % 4 === 1 && !(s.ch === 1 && s.turn < 5)) this.changeTowers(1);
+    this.pickEvent();
+    this.save();
+    return rep;
+  }
+  get laurels() { return this.s.got.filter(Boolean).length; }
+  nextChapter() {
+    const s = this.s;
+    s.laurels.push(this.laurels);
+    if (s.ch >= CHAPTERS.length - 1) { s.finished = true; s.mode = 'free'; s.architect = true; s.jobs = [];
+      for (const a of ARTISTS) if (a.build && !this.owned(a.build)) s.gifts.push(a.build);
+      s.ended = false; s.event = null; this.recompute(); this.save(); return false; }
+    s.ch++; s.turn = 1; s.got = [false, false, false]; s.ended = false; s.deed = false; s.built = 0;
+    s.g += this.chapter.grant; s.fav = Math.round(42 + (s.fav - 42) * 0.4);
+    for (const b of [...s.buildings]) if (BUILDINGS[b.type].rival) this.drop(b);
+    this.recompute(); this.pickEvent(); this.snapshot(); this.save();
+    return true;
   }
 
-  load() {
-    let raw = null;
-    try { raw = localStorage.getItem(SAVE_KEY); } catch (e) { /* storage unavailable */ }
-    if (!raw) return null;
+  // ── advice ── always one clear next thing to do
+  advice() {
+    const a = this.counsel();
+    if (a && !this.crews && (a.go.tab === 'build' || a.go.place && !BUILDINGS[a.go.place].work)) return { who: a.who, text: this.s.ch === 1 && this.s.turn < 4 ? 'The <b>masons</b> are done for this turn. <b>Turn the hourglass</b> and we get paid.' : 'The masons have gone home. <b>Turn the hourglass.</b>', go: { end: 1 } };
+    if (a?.go.place && this.lack(a.go.place)?.money) return { who: a.who, text: `Next, a <b>${BUILDINGS[a.go.place].name}</b>, for ${this.cost(a.go.place)} florins. We have ${Math.floor(this.s.g)}. <b>Turn the hourglass</b> to be paid.`, go: { end: 1 } };
+    return a;
+  }
+  counsel() {
+    const s = this.s, T = this.total, c = this.chapter, who = c.lead === 'giovanni' ? 'piccarda' : c.lead === 'lorenzo' ? 'clarice' : c.lead === 'contessina' ? 'cosimo' : c.lead === 'cosimo' ? 'contessina' : 'machiavelli';
+    if (this.free) return null;
+    const p = (type, text) => ({ who, text, go: { place: type } });
+    if (s.ch === 1) {
+      if (!this.count('lana')) return p('lana', 'Wool first, husband. Put a <b>workshop beside the Arno</b>. The greener the ground, the better the spot.');
+      if (s.turn === 1) return { who, text: 'Good. Spend what you like: your <b>masons</b> can raise three buildings a turn. Then <b>turn the hourglass</b> to be paid.', go: { end: 1 } };
+      if (T.p < 3 && T.b >= 2) return p('casa', 'Workshops need <b>people</b>, and people need <b>homes</b>. Near the market is best.');
+      if (T.b < 2) return p('podere', 'Homes need <b>bread</b>. Farms do well beside the river, and beside each other.');
+      if (!this.count('scuola')) return p('scuola', 'We need clever people. An <b>abacus school</b> makes <b>ingegno</b>, which buys inventions.');
+      if (!s.techs.length) return this.s.i >= 5 ? { who, text: 'You have enough ingegno for an <b>invention</b>. Choose well.', go: { tab: 'tech' } } : { who, text: 'The school is thinking. Build what you can, then turn the hourglass.', go: { end: 1 } };
+      if (!this.count('banco')) return s.g >= this.cost('banco') ? p('banco', 'Now. The <b>bank</b>. Put it by the market, where the money already is.') : { who, text: `Save up. The <b>bank</b> costs ${this.cost('banco')} florins.`, go: { end: 1 } };
+    }
+    if (T.b < 0) return p('podere', 'People are going hungry, and they know our address. <b>Build a farm.</b>');
+    if (T.p < 0) return p('casa', 'We have more work than hands. <b>Build homes.</b>');
+    if (s.gifts.length) return { who, text: `The <b>${BUILDINGS[s.gifts[0]].name}</b> is finished, and it is in the hallway. Find it a home.`, go: { place: s.gifts[0] } };
+    if (s.fav < 25) return { who, text: 'They are muttering in the market. <b>Do a good deed</b> before we have to pack.', go: { tab: 'deeds' } };
+    const d = this.domeState();
+    if (s.architect && !d.done && !d.why) return { who, text: `We can afford the next stage of the Dome: <b>${d.next.name.toLowerCase()}</b>.`, go: { dome: 1 } };
+    if (TECH_LIST.some(t => this.techState(t.id) === 'ready')) return { who, text: 'You have the ingegno for a <b>new invention</b>.', go: { tab: 'tech' } };
+    if (s.ch >= 2 && !this.count('bottega')) {
+      if (this.unlocked('bottega')) { if (this.lack('bottega')?.money !== true) return p('bottega', 'Build a <b>bottega</b> and we can hire a master. Painters don\'t work in the street.'); }
+      else return { who, text: 'To hire artists we need a <b>bottega</b>. Study <b>Master & Pupil</b> first.', go: { tab: 'tech' } };
+    }
+    if (ARTISTS.some(a => this.artistState(a) === 'ready')) return { who, text: 'There is an <b>artist</b> free, and we can afford one.', go: { tab: 'art' } };
+    const rival = s.buildings.find(b => BUILDINGS[b.type].rival);
+    if (rival && s.g >= this.buyoutCost() * 1.5) return { who, text: `A rival house is spoiling the street. We could <b>buy them out</b> for ${this.buyoutCost()}.`, go: { find: rival.uid } };
+    const i = s.got.findIndex(x => !x), g = c.goals[i];
+    if (g) {
+      const gap = `${fmt(this.goalValue(g))} of ${fmt(g.n)}`;
+      if (g.kind === 'income') return { who, text: `We earn ${gap} florins a turn. <b>Cluster trades that like each other.</b>`, go: { tab: 'build', cat: 'work' } };
+      if (g.kind === 'splendour') return { who, text: `Splendour: ${gap}. Piazzas and greenery beside churches go a long way.`, go: { tab: 'build', cat: 'fair' } };
+      if (g.kind === 'favour') return { who, text: `Favour: ${gap}. Chapels, churches and good deeds win hearts.`, go: { tab: 'deeds' } };
+      if (g.kind === 'dome') return { who, text: 'Save for the Dome. The whole city is watching that hole.', go: { dome: 1 } };
+      if (g.kind === 'works') return { who, text: `Masterpieces: ${gap}. Each <b>bottega</b> houses one artist at a time.`, go: { tab: 'art' } };
+      if (g.kind === 'has') return { who, text: `${g.text}. That is what they will remember.`, go: { tab: 'art' } };
+    }
+    return { who, text: 'All three laurels! Build what pleases you, and turn the hourglass when you are ready.', go: { end: 1 } };
+  }
+
+  // ── persistence ──
+  json() { return JSON.stringify(this.s, (k, v) => k === '_' ? undefined : v); }
+  save() { this.s.time = Date.now(); store.set(SAVE[this.slot], this.json()); }
+  snapshot() { store.set(SNAP, this.json()); }
+  hasSnapshot() { return !!store.get(SNAP); }
+  adopt(raw) {
     try {
       const s = JSON.parse(raw);
-      s.buildings = s.buildings.filter(b => BUILDINGS[b.type]);
-      s.techs = s.techs.filter(t => TECHS[t]);
-      this.s = s;
-      this.reindex();
-      this.fillQuests();
-      return this.offline((Date.now() - s.time) / 1000);
-    } catch (e) {
-      console.warn('Save corrupt, starting fresh', e);
-      this.newGame();
-      return null;
-    }
-  }
-
-  // simulate time away (capped at 8h) and report gains
-  offline(sec) {
-    if (!(sec > 30)) return null;
-    sec = Math.min(sec, 8 * 3600);
-    const before = { ...this.s.res, prestige: this.s.prestige, pop: this.s.pop };
-    const steps = Math.min(2000, Math.ceil(sec / 2));
-    const dt = sec / steps;
-    const emit = this.emit;
-    this.emit = () => {};           // silence events while fast-forwarding
-    for (let i = 0; i < steps; i++) this.tick(dt);
-    this.emit = emit;
-    const gains = {};
-    for (const r of RES_KEYS) { const g = this.s.res[r] - before[r]; if (Math.abs(g) >= 1) gains[r] = g; }
-    gains.prestige = this.s.prestige - before.prestige;
-    return { sec, gains };
-  }
-
-  // adopt a save from elsewhere (cloud backup); takes effect on next load
-  importSave(json) {
-    try {
-      const s = JSON.parse(json);
-      if (!Array.isArray(s.buildings) || !s.res) return false;
-      localStorage.setItem(SAVE_KEY, json);
+      if (s?.v !== 2 || !Array.isArray(s.buildings) || !CHAPTERS[s.ch]) return false;
+      s.buildings = s.buildings.filter(b => BUILDINGS[b.type]); s.techs = s.techs.filter(t => TECHS[t]);
+      this.s = s; this.reindex();
       return true;
     } catch (e) { return false; }
   }
-
-  reset() {
-    try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* storage unavailable */ }
-    this.newGame();
-  }
+  load() { const raw = store.get(SAVE[this.slot]); return !!raw && this.adopt(raw); }
+  peek(slot) { try { const s = JSON.parse(store.get(SAVE[slot])); return s?.v !== 2 ? '' : s.mode === 'free' ? 'your finished city' : `${CHAPTERS[s.ch].title}, ${CHAPTERS[s.ch].years[s.turn - 1]}`; } catch (e) { return ''; } }
+  replayChapter() { const ok = this.adopt(store.get(SNAP)); if (ok) this.save(); return ok; }
+  importSave(json) { try { if (JSON.parse(json)?.v !== 2) return false; } catch (e) { return false; } store.set(SAVE.story, json); return true; }
 }
-
-function niceRound(v) {
-  const p = Math.pow(10, Math.max(1, Math.floor(Math.log10(v)) - 1));
-  return Math.ceil(v / p) * p;
-}
-
-export { mulberry };

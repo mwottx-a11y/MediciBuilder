@@ -177,26 +177,27 @@ export const MODELS = {
   },
 
   casa(b, r, L) {
-    const w = 0.66 + r() * 0.14, d = 0.66 + r() * 0.1;
-    const fl = 2 + (L - 1) + (r() < 0.35 ? 1 : 0);
+    const w = 0.84 + r() * 0.14, d = 0.8 + r() * 0.14;
+    const fl = 2 + (r() < 0.4 ? 1 : 0);
     const h = house(b, 0, 0, w, d, fl, pick(r, C.walls), pick(r, C.roof), r);
     if (r() < 0.3) { // altana roof loggia
       b.box(w * 0.2, h + 0.1, 0, 0.25, 0.16, 0.25, C.wood);
       b.hip(w * 0.2, h + 0.26, 0, 0.3, 0.08, 0.3, pick(r, C.roof));
     }
-    if (r() < 0.4) b.box(0.2, 0.02, d / 2 + 0.08, 0.16, 0.18, 0.12, C.leaf);
+    if (r() < 0.4) b.box(0.2, 0.02, d / 2 + 0.04, 0.16, 0.18, 0.1, C.leaf);
+    if (r() < 0.35) { b.box(0, 0.42, d / 2 + 0.06, w * 0.8, 0.012, 0.012, C.woodD); for (let i = 0; i < 4; i++) b.box(-w * 0.3 + i * w * 0.2, 0.3, d / 2 + 0.06, 0.09, 0.13, 0.01, pick(r, [C.white, C.red, C.blue, C.yellow])); }
   },
   casaTorre(b, r, L) {
     const h = 1.2 + 0.3 * (L - 1) + r() * 0.2;
     const c = pick(r, [C.stone, '#c8b48f', '#b9a07a']);
-    b.box(-0.1, 0, -0.1, 0.5, h, 0.5, c);
+    b.box(-0.1, 0, -0.1, 0.56, h, 0.56, c);
     const sub = new Builder();
     windows(sub, 0.5, 0.5, Math.floor(h / 0.3), 0.3, 0, 1, C.win, true);
     for (const p of sub.parts) { p.x -= 0.1; p.z -= 0.1; b.parts.push(p); }
     b.box(-0.1, h, -0.1, 0.58, 0.05, 0.58, C.stoneD);
     b.hip(-0.1, h + 0.05, -0.1, 0.6, 0.15, 0.6, pick(r, C.roof));
     b.box(-0.1, h * 0.65, 0.2, 0.4, 0.08, 0.1, C.wood); // wooden sporto
-    house(b, 0.22, 0.22, 0.4, 0.4, 2, pick(r, C.walls), pick(r, C.roof), r);
+    house(b, 0.2, 0.2, 0.54, 0.54, 2, pick(r, C.walls), pick(r, C.roof), r);
   },
   palazzo(b, r, L) {
     const fl = 3 + (L - 1), fh = 0.32, h = fl * fh;
@@ -336,7 +337,7 @@ export const MODELS = {
     crenels(b, 0, h, 0, 0.85, 0.85, 0.09, '#b8a27e');
     b.box(0.25, h, -0.25, 0.15, 0.4, 0.15, C.stoneD);
     b.cyl(0, h * 0.6, 0.44, 0.13, 0.03, C.gold, 12);
-    b.add('cyl16', C.gold, 0, h * 0.6, 0.44, 0.24, 0.24, 0.03, 0, Math.PI / 2, 0);
+    b.add('cyl16', C.gold, 0, h * 0.6, 0.44, 0.24, 0.03, 0.24, 0, Math.PI / 2, 0);
     b.box(0, 0, 0.43, 0.2, 0.25, 0.03, C.door);
   },
 
@@ -345,7 +346,7 @@ export const MODELS = {
     b.box(0, 0, 0.05, 0.46, 0.42, 0.7, c);
     b.gable(0, 0.42, 0.05, 0.5, 0.2, 0.74, pick(r, C.roof), Math.PI / 2);
     b.box(0, 0, 0.405, 0.12, 0.2, 0.02, C.door);
-    b.add('cyl16', '#7da6c8', 0, 0.3, 0.41, 0.12, 0.12, 0.02, 0, Math.PI / 2, 0);
+    b.add('cyl16', '#7da6c8', 0, 0.3, 0.41, 0.12, 0.02, 0.12, 0, Math.PI / 2, 0);
     b.box(0.3, 0, -0.25, 0.18, 0.75, 0.18, c);
     b.box(0.3, 0.55, -0.15, 0.08, 0.1, 0.01, C.win);
     b.hip(0.3, 0.75, -0.25, 0.22, 0.2, 0.22, C.roof[0]);
@@ -376,7 +377,7 @@ export const MODELS = {
     for (let i = 0; i < 4; i++) b.box(-0.54 + i * 0.36, 0, 0.9, 0.05, 0.9, 0.02, C.green);
     b.box(0, 0.45, 0.9, 1.44, 0.04, 0.02, C.green);
     b.add('gable', C.marble, 0, 0.9, 0.88, 0.86, 0.3, 0.04, 0);
-    b.add('cyl16', '#7da6c8', 0, 0.62, 0.91, 0.24, 0.24, 0.02, 0, Math.PI / 2, 0);
+    b.add('cyl16', '#7da6c8', 0, 0.62, 0.91, 0.24, 0.02, 0.24, 0, Math.PI / 2, 0);
     b.box(0, 0, 0.9, 0.18, 0.32, 0.02, C.door);
     b.box(0.72, 0, -0.65, 0.3, 1.6, 0.3, '#efe4cc');
     b.box(0.72, 1.25, -0.5, 0.12, 0.2, 0.01, C.win);
@@ -436,7 +437,7 @@ export const MODELS = {
     columns(b, -0.82, 0.82, 0.68, 9, 0.42, 0.025, C.serena);
     b.box(0, 0.42, 0.5, 1.8, 0.06, 0.42, C.white);
     b.add('box', C.roof[1], 0, 0.48, 0.5, 1.8, 0.03, 0.44, 0, -0.25, 0);
-    for (let i = 0; i < 8; i++) b.add('cyl16', '#4f7fc4', -0.72 + i * 0.205, 0.37, 0.72, 0.07, 0.07, 0.015, 0, Math.PI / 2, 0);
+    for (let i = 0; i < 8; i++) b.add('cyl16', '#4f7fc4', -0.72 + i * 0.205, 0.37, 0.72, 0.07, 0.015, 0.07, 0, Math.PI / 2, 0);
     for (let i = 0; i < 8; i++) b.box(-0.72 + i * 0.205, 0.62, 0.3, 0.06, 0.14, 0.02, C.win);
   },
 
@@ -508,7 +509,6 @@ export const MODELS = {
     b.hip(0.15, 2.99, 0.55, 0.22, 0.2, 0.22, C.roof[0]);
     b.cyl(0.15, 3.19, 0.55, 0.012, 0.15, '#333');
     b.box(0, 0, 0.81, 0.24, 0.3, 0.03, C.door);
-    b.box(-0.55, 0, 0.95, 0.18, 0.5, 0.18, C.marble); // Michelangelo's David!
   },
   orsanmichele(b) {
     const c = '#c9b38c';
@@ -533,13 +533,13 @@ export const MODELS = {
     for (let i = 0; i < 5; i++) b.box(-0.6 + i * 0.3, 0, 0.91, 0.04, 1.05, 0.02, C.green);
     b.box(0, 0.55, 0.91, 1.5, 0.04, 0.02, C.green);
     b.add('gable', C.marble, 0, 1.05, 0.88, 0.9, 0.36, 0.05);
-    b.add('cyl16', '#7da6c8', 0, 0.75, 0.92, 0.3, 0.3, 0.02, 0, Math.PI / 2, 0);
+    b.add('cyl16', '#7da6c8', 0, 0.75, 0.92, 0.3, 0.02, 0.3, 0, Math.PI / 2, 0);
     b.box(0, 0, 0.92, 0.22, 0.38, 0.02, C.door);
     b.ball(0, 1.6, 0.9, 0.12, C.gold);
     b.box(-0.75, 0, -0.75, 0.3, 1.9, 0.3, '#e9dec8');
     b.cone(-0.75, 1.9, -0.75, 0.21, 0.5, C.serena, 8);
   },
-  battistero(b) {
+  battistero(b, r, L) {
     b.box(0, 0, 0, 1.9, 0.06, 1.9, C.pave);
     b.add('cyl8', C.marble, 0, 0.06, 0, 1.55, 0.95, 1.55, Math.PI / 8);
     for (const y of [0.1, 0.45, 0.85]) b.add('cyl8', C.green, 0, y, 0, 1.57, 0.05, 1.57, Math.PI / 8);
@@ -548,8 +548,9 @@ export const MODELS = {
     b.add('cyl8', C.marble, 0, 1.55, 0, 0.25, 0.2, 0.25, Math.PI / 8);
     b.cone(0, 1.75, 0, 0.14, 0.2, C.marble);
     b.ball(0, 2.0, 0, 0.04, C.gold);
-    b.box(0, 0.06, 0.74, 0.3, 0.45, 0.06, C.gold);
-    b.box(-0.74, 0.06, 0, 0.06, 0.45, 0.3, C.gold);
+    b.box(0, 0.06, 0.74, 0.3, 0.45, 0.06, L > 1 ? C.gold : '#4a4a3e');
+    if (L > 1) for (let i = 0; i < 5; i++) b.box(0, 0.1 + i * 0.08, 0.775, 0.26, 0.012, 0.01, '#fff0a8');
+    b.box(-0.74, 0.06, 0, 0.06, 0.45, 0.3, '#4a4a3e');
   },
   campanile(b) {
     b.box(0, 0, 0, 0.98, 0.04, 0.98, C.pave);
@@ -609,53 +610,74 @@ export const MODELS = {
     b.box(0, 0, 0.05, 0.7, 0.02, 1.7, C.pave);
     for (let i = 0; i < 4; i++) { b.box(-0.2 + (i % 2) * 0.4, 0.02, -0.4 + Math.floor(i / 2) * 0.6, 0.08, 0.08, 0.08, C.serena); b.ball(-0.2 + (i % 2) * 0.4, 0.22, -0.4 + Math.floor(i / 2) * 0.6, 0.05, C.marble); }
   },
-  duomo(b) {
-    const M = C.marble, G = C.green, P = C.pink, R = C.roof[0];
+  // Raised in stages: 0 a gaping drum, 1-2 rings, 3 closed, 4 lantern, 5 golden ball
+  duomo(b, r, L) {
+    const stage = L - 1, M = C.marble, G = C.green, P = C.pink, R = C.roof[0];
     b.box(0, 0, 0, 2.95, 0.04, 2.95, C.pave);
-    // nave
     b.box(0, 0, 0.55, 1.0, 1.15, 1.8, M);
     for (const s of [1, -1]) {
-      b.box(s * 0.502, 0, 0.55, 0.02, 1.15, 1.8, M);
-      for (let i = 0; i < 5; i++) b.box(s * 0.51, 0, -0.2 + i * 0.37, 0.02, 1.15, 0.05, G);
-      b.box(s * 0.51, 0.55, 0.55, 0.02, 0.04, 1.8, G);
-      b.box(s * 0.51, 0.15, 0.55, 0.02, 0.15, 1.8, P);
+      b.box(s * 0.62, 0, 0.55, 0.26, 0.62, 1.7, M);
+      b.add('box', R, s * 0.62, 0.62, 0.55, 0.3, 0.04, 1.74, 0, 0, -s * 0.25);
+      for (let i = 0; i < 6; i++) b.box(s * 0.755, 0, -0.22 + i * 0.31, 0.02, 0.62, 0.05, G);
+      b.box(s * 0.755, 0.3, 0.55, 0.02, 0.04, 1.7, P);
+      for (let i = 0; i < 4; i++) b.box(s * 0.505, 0.78, -0.05 + i * 0.4, 0.02, 0.2, 0.12, C.win);
     }
     b.gable(0, 1.15, 0.55, 1.04, 0.32, 1.84, R, Math.PI / 2);
-    // façade
-    b.box(0, 0, 1.45, 1.4, 1.4, 0.06, M);
-    for (let i = 0; i < 5; i++) b.box(-0.56 + i * 0.28, 0, 1.49, 0.04, 1.4, 0.02, G);
-    b.box(0, 0.7, 1.49, 1.4, 0.05, 0.02, P);
-    b.add('cyl16', '#7da6c8', 0, 0.95, 1.49, 0.28, 0.28, 0.02, 0, Math.PI / 2, 0);
-    b.add('gable', M, 0, 1.4, 1.45, 0.9, 0.3, 0.06);
-    b.box(0, 0, 1.49, 0.24, 0.42, 0.02, C.gold);
-    // crossing: tribunes and drum
-    for (const [x, z] of [[0.85, -0.55], [-0.85, -0.55], [0, -1.25]]) {
-      b.add('cyl8', M, x, 0, z, 0.75, 0.75, 0.75, Math.PI / 8);
+    // the façade stood half-dressed until 1887: marble below, raw masonry above
+    b.box(0, 0, 1.45, 1.5, 1.2, 0.06, '#b99c74');
+    b.box(0, 0, 1.47, 1.52, 0.5, 0.06, M);
+    for (let i = 0; i < 6; i++) b.box(-0.7 + i * 0.28, 0, 1.505, 0.04, 0.5, 0.02, G);
+    b.add('gable', '#b99c74', 0, 1.2, 1.45, 1.0, 0.3, 0.06);
+    b.add('cyl16', '#5a6a80', 0, 0.95, 1.49, 0.26, 0.02, 0.26, 0, Math.PI / 2, 0);
+    for (const x of [-0.46, 0, 0.46]) b.box(x, 0, 1.51, x ? 0.14 : 0.2, x ? 0.28 : 0.36, 0.02, C.door);
+    for (const [x, z] of [[0.85, -0.55], [-0.85, -0.55], [0, -1.2]]) {
+      b.add('cyl8', M, x, 0, z, 0.8, 0.75, 0.8, Math.PI / 8);
+      b.add('cyl8', G, x, 0.5, z, 0.82, 0.05, 0.82, Math.PI / 8);
       b.dome(x, 0.75, z, 0.38, R, 0.8);
     }
-    b.add('cyl8', M, 0, 0, -0.55, 1.35, 1.4, 1.35, Math.PI / 8);
-    b.add('cyl8', G, 0, 1.15, -0.55, 1.37, 0.06, 1.37, Math.PI / 8);
-    b.add('cyl8', M, 0, 1.4, -0.55, 1.25, 0.32, 1.25, Math.PI / 8);
-    for (let i = 0; i < 8; i++) {
-      const a = i * Math.PI / 4 + Math.PI / 8;
-      b.add('cyl16', '#5a6a80', Math.sin(a) * 0.63, 1.5, -0.55 + Math.cos(a) * 0.63, 0.12, 0.12, 0.02, a, Math.PI / 2, 0);
+    const cx = 0, cz = -0.55;
+    b.add('cyl8', M, cx, 0, cz, 1.42, 1.4, 1.42, Math.PI / 8);
+    b.add('cyl8', G, cx, 1.15, cz, 1.44, 0.06, 1.44, Math.PI / 8);
+    for (let i = 0; i < 8; i++) {           // drum as eight walls, so you can look down the hole
+      const a = i * Math.PI / 4, q = 0.6;
+      b.box(cx + Math.sin(a) * q, 1.4, cz + Math.cos(a) * q, 0.52, 0.36, 0.08, M, a);
+      b.add('cyl16', '#4a5a70', cx + Math.sin(a) * 0.645, 1.58, cz + Math.cos(a) * 0.645, 0.17, 0.02, 0.17, a, Math.PI / 2, 0);
+      b.box(cx + Math.sin(a) * q, 1.76, cz + Math.cos(a) * q, 0.54, 0.05, 0.11, C.stone, a);
     }
-    // Brunelleschi's dome (pointed, 8 white ribs)
-    b.add('dome', R, 0, 1.72, -0.55, 1.22, 1.45, 1.22);
-    for (let i = 0; i < 8; i++) {
-      const a = i * Math.PI / 4;
-      for (let k = 0; k < 6; k++) {
-        const t = k / 6, phi = t * Math.PI / 2;
-        const rr = 0.61 * Math.cos(phi), y = 1.72 + 0.725 * Math.sin(phi);
-        b.add('box', M, Math.sin(a) * rr, y, -0.55 + Math.cos(a) * rr, 0.045, 0.15, 0.045, a, -phi, 0);
+    if (stage < 3) b.add('cyl8', '#2c2119', cx, 1.4, cz, 1.12, 0.02, 1.12, Math.PI / 8);
+    // brick shell in six courses; the profile is a pointed fifth
+    const rings = [0, 2, 4, 6, 6, 6][stage], prof = t => 0.64 * Math.pow(Math.cos(t * Math.PI / 2 * 0.9), 0.85);
+    const y0 = 1.8, H = 0.98;
+    for (let k = 0; k < rings; k++) {
+      const t0 = k / 6, t1 = (k + 1) / 6, q0 = prof(t0), q1 = prof(t1), h = H / 6;
+      const slope = Math.atan2(q0 - q1, h);
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4, qm = (q0 + q1) / 2 * Math.cos(Math.PI / 8), w = 2 * Math.max(q0, q1) * Math.sin(Math.PI / 8) + 0.012;
+        b.add('box', k % 2 ? R : C.roof[2], cx + Math.sin(a) * (qm + 0.012), y0 + t0 * H, cz + Math.cos(a) * (qm + 0.012), w, h / Math.cos(slope) + 0.015, 0.05, a, -slope, 0);
+        const c = a + Math.PI / 8, qr = (q0 + q1) / 2;
+        b.add('box', M, cx + Math.sin(c) * qr, y0 + t0 * H, cz + Math.cos(c) * qr, 0.05, h / Math.cos(slope) + 0.015, 0.06, c, -slope, 0);
       }
     }
-    b.add('cyl8', M, 0, 2.42, -0.55, 0.2, 0.22, 0.2);
-    b.cone(0, 2.64, -0.55, 0.09, 0.22, M, 8);
-    b.ball(0, 2.92, -0.55, 0.045, C.gold, true);
-    // Giotto's campanile at the corner
+    const top = y0 + H;
+    if (stage >= 3) b.add('cyl8', M, cx, top - 0.02, cz, 0.3, 0.06, 0.3, Math.PI / 8);
+    if (stage >= 4) {
+      b.add('cyl8', M, cx, top + 0.03, cz, 0.18, 0.24, 0.18, Math.PI / 8);
+      for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; b.box(cx + Math.sin(a) * 0.12, top + 0.03, cz + Math.cos(a) * 0.12, 0.02, 0.17, 0.05, M, a); }
+      b.cone(cx, top + 0.27, cz, 0.1, 0.2, M, 8);
+    }
+    if (stage >= 5) { b.ball(cx, top + 0.51, cz, 0.06, C.gold, true); b.box(cx, top + 0.56, cz, 0.014, 0.13, 0.014, C.gold); b.box(cx, top + 0.62, cz, 0.07, 0.014, 0.014, C.gold); }
+    if (stage < 3) {                         // the hoist, and scaffolding poles
+      const y = y0 + rings / 6 * H;
+      b.box(cx, 1.42, cz, 0.05, y - 1.42 + 0.55, 0.05, C.wood);
+      b.box(cx + 0.18, y + 0.45, cz, 0.7, 0.04, 0.04, C.woodD);
+      b.box(cx + 0.45, y + 0.12, cz, 0.01, 0.34, 0.01, '#333');
+      b.box(cx + 0.45, y + 0.04, cz, 0.12, 0.08, 0.12, C.marble);
+      for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + 0.2, q = prof(rings / 6) + 0.05; b.box(cx + Math.sin(a) * q, y - 0.1, cz + Math.cos(a) * q, 0.022, 0.3, 0.022, C.wood); }
+    }
     for (let i = 0; i < 12; i++) b.box(1.15, i * 0.2, 1.15, 0.4, 0.2, 0.4, [M, P, M, G][i % 4]);
-    b.box(1.15, 2.4, 1.15, 0.46, 0.06, 0.46, M);
+    for (const y of [1.1, 1.6, 2.05]) for (const s of [1, -1]) { b.box(1.15, y, 1.15 + s * 0.2, 0.1, 0.26, 0.02, C.win); b.box(1.15 + s * 0.2, y, 1.15, 0.02, 0.26, 0.1, C.win); }
+    b.box(1.15, 2.4, 1.15, 0.48, 0.07, 0.48, M);
+    b.box(1.15, 2.47, 1.15, 0.36, 0.04, 0.36, R);
   },
   palazzoPitti(b) {
     b.box(0, 0, 0, 2.95, 0.03, 2.95, C.grass);
@@ -686,7 +708,61 @@ export const MODELS = {
     b.cyl(0.3, 0, 0.35, 0.12, 0.05, C.wood);
     b.add('cyl16', C.wood, 0.3, 0.05, 0.35, 0.25, 0.04, 0.25, 0, Math.PI / 2, 0);
   },
+  // ── rivals ──
+  torreAlbizzi(b) {
+    const c = '#8a7a66';
+    b.box(0, 0, 0, 0.6, 1.9, 0.6, c); b.box(0, 0, 0, 0.7, 0.2, 0.7, C.stoneD);
+    b.box(0, 1.9, 0, 0.76, 0.14, 0.76, '#75664f'); crenels(b, 0, 2.04, 0, 0.76, 0.76, 0.1, c);
+    for (const y of [0.6, 1.1, 1.5]) b.box(0, y, 0.3, 0.08, 0.2, 0.02, C.win);
+    b.box(0, 0, 0.31, 0.18, 0.26, 0.02, C.door);
+    b.box(0, 2.0, 0, 0.02, 0.9, 0.02, C.woodD); b.box(0.17, 2.62, 0, 0.32, 0.24, 0.012, '#1d1d24'); b.add('cyl16', '#e6b83a', 0.17, 2.74, 0.01, 0.14, 0.015, 0.14, 0, Math.PI / 2, 0);
+  },
+  torrePazzi(b) {
+    b.box(0, 0, 0, 0.86, 1.15, 0.86, '#c9b79a'); b.box(0, 0, 0, 0.9, 0.36, 0.9, '#8c7a60');
+    const sub = new Builder(); windows(sub, 0.86, 0.86, 3, 0.38, 0, 3, C.win, true); b.parts.push(...sub.parts);
+    b.box(0, 1.15, 0, 1.0, 0.08, 1.0, C.stone); b.hip(0, 1.23, 0, 0.98, 0.18, 0.98, '#6c4a3c');
+    b.box(0, 1.3, 0, 0.02, 0.8, 0.02, C.woodD); b.box(0.17, 1.82, 0, 0.32, 0.26, 0.012, '#35568c'); b.box(0.12, 1.88, 0.012, 0.05, 0.14, 0.01, C.gold); b.box(0.22, 1.88, 0.012, 0.05, 0.14, 0.01, C.gold);
+    b.box(0, 0, 0.45, 0.18, 0.26, 0.02, C.door);
+  },
+  rogo(b) {
+    b.box(0, 0, 0, 0.96, 0.03, 0.96, '#6a5a4a');
+    for (let k = 0; k < 5; k++) for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + k * 0.3, q = 0.38 - k * 0.07; b.add('box', k % 2 ? C.woodD : C.wood, Math.sin(a) * q, 0.03 + k * 0.17, Math.cos(a) * q, 0.06, 0.26, 0.06, a, -0.35, 0); }
+    b.cone(0, 0.55, 0, 0.26, 0.6, '#e8762a', 6); b.cone(0.05, 0.75, 0.03, 0.14, 0.65, '#f6c23a', 6); b.cone(-0.1, 0.6, -0.06, 0.13, 0.5, '#d4442a', 6);
+    b.add('box', '#d8b060', 0.25, 0.4, 0.2, 0.18, 0.22, 0.02, 0.6, 0.2, 0.3); b.add('box', C.blue, -0.24, 0.3, 0.24, 0.14, 0.2, 0.02, -0.5, -0.2, 0.2);
+  },
+  // ── masterpieces ──
+  brancacci(b, r) {
+    MODELS.cappella(b, () => 0.1);
+    b.box(-0.235, 0.1, 0.05, 0.01, 0.24, 0.5, C.blue); b.box(-0.24, 0.13, 0.05, 0.01, 0.18, 0.1, C.gold);
+    for (const x of [-0.16, 0.16]) { b.box(x, 0.05, 0.41, 0.09, 0.24, 0.015, C.blue); b.box(x, 0.08, 0.42, 0.04, 0.14, 0.01, '#d98a5a'); }
+    b.ball(0, 0.68, 0.42, 0.05, C.gold);
+  },
+  davidBronzo(b) { figure(b, '#5d6b4a', 1.0); b.add('cyl16', '#5d6b4a', 0, 0.955, 0, 0.2, 0.025, 0.2); b.cone(0, 0.975, 0, 0.06, 0.05, '#5d6b4a', 8); },
+  gigante(b) { b.box(0, 0, 0, 0.98, 0.04, 0.98, C.pave); figure(b, '#fbf8f0', 1.95); },
+  sanmarco(b, r) {
+    MODELS.convento(b, () => 0.1);
+    for (const [x, z] of [[-0.4, 0.905], [0, 0.905], [0.4, 0.905]]) { b.box(x, 0.08, z, 0.24, 0.2, 0.015, C.blue); b.box(x, 0.11, z + 0.01, 0.07, 0.14, 0.01, '#e8a8a0'); b.add('cyl16', C.gold, x, 0.24, z + 0.012, 0.06, 0.01, 0.06, 0, Math.PI / 2, 0); }
+  },
+  putto(b) { MODELS.fontana(b); b.ball(0.06, 0.72, 0, 0.055, '#6a7a50', true); b.box(0, 0.6, 0, 0.07, 0.12, 0.05, '#6a7a50'); for (const s of [1, -1]) b.add('box', C.gold, s * 0.07, 0.66, -0.03, 0.1, 0.08, 0.015, 0, 0, s * 0.5); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; b.ball(Math.sin(a) * 0.24, 0.3, Math.cos(a) * 0.24, 0.025, '#cfe8f0'); } },
+  primavera(b, r) {
+    b.box(0, 0, 0, 0.98, 0.03, 0.98, '#3f6a34');
+    for (const [x, z] of [[-0.36, -0.36], [0, -0.4], [0.36, -0.36], [-0.4, 0], [0.4, 0]]) { b.box(x, 0, z, 0.05, 0.3, 0.05, C.woodD); b.ball(x, 0.44, z, 0.17, '#2f5a30', true); for (let i = 0; i < 4; i++) b.ball(x + Math.sin(i * 1.7) * 0.15, 0.44 + Math.cos(i * 2.3) * 0.08, z + Math.cos(i * 1.7) * 0.15, 0.032, '#f0952a'); }
+    [['#f3ead8', -0.22, 0.18], [C.red, 0, 0.06], ['#f3ead8', 0.2, 0.2], ['#e8c4b8', 0.06, 0.32]].forEach(([c, x, z]) => { b.cone(x, 0.03, z, 0.06, 0.26, c, 6); b.ball(x, 0.31, z, 0.035, '#f0c8a0', true); });
+    for (let i = 0; i < 14; i++) b.ball(Math.sin(i * 2.4) * 0.42, 0.05, Math.cos(i * 1.9) * 0.42, 0.02, pick(r, ['#f6f2ea', '#e88ab0', '#f2c84b', C.red]));
+  },
 };
+
+function figure(b, c, h) {              // a standing nude in contrapposto on a plinth
+  if (h < 1.5) b.box(0, 0, 0, 0.98, 0.03, 0.98, C.pave);
+  const k = h / 1.0, y = 0.3 * k ** 0.5;
+  b.box(0, 0.03, 0, 0.34, y - 0.06, 0.34, C.serena); b.box(0, y - 0.05, 0, 0.4, 0.05, 0.4, C.stone);
+  const z = 0.62 * k, q = k ** 0.9;
+  b.add('box', c, -0.04 * q, y, 0, 0.055 * q, z * 0.5, 0.06 * q, 0, 0, 0.03); b.add('box', c, 0.05 * q, y, 0.02 * q, 0.055 * q, z * 0.5, 0.06 * q, 0, 0, -0.1);
+  b.add('box', c, -0.005 * q, y + z * 0.47, 0, 0.13 * q, z * 0.16, 0.085 * q, 0, 0, 0.06); b.add('box', c, 0, y + z * 0.61, 0, 0.17 * q, z * 0.2, 0.09 * q, 0, 0, -0.05);
+  b.add('box', c, -0.105 * q, y + z * 0.4, 0, 0.04 * q, z * 0.4, 0.05 * q, 0, 0, -0.06); b.add('box', c, 0.105 * q, y + z * 0.55, 0.01 * q, 0.04 * q, z * 0.24, 0.05 * q, 0, 0, -0.2); b.add('box', c, 0.1 * q, y + z * 0.58, 0.02 * q, 0.035 * q, z * 0.24, 0.04 * q, 0, 0, 0.45);
+  b.ball(0.012 * q, y + z * 0.91, 0.01 * q, 0.05 * q, c, true); b.ball(0.008 * q, y + z * 0.945, -0.005 * q, 0.05 * q, c);
+}
+MODELS.torrePitti = MODELS.torreAlbizzi;
 
 // Generic house used for anything without a model
 function fallback(b, r) { house(b, 0, 0, 0.7, 0.7, 2, pick(r, C.walls), pick(r, C.roof), r); }
@@ -708,8 +784,9 @@ export function getModel(type, variant = 0, level = 1) {
 // tiny wanderer figure, boat and wild trees for scenery
 export function personGeo() {
   const b = new Builder();
-  b.cone(0, 0, 0, 0.045, 0.12, '#ffffff', 6);
-  b.ball(0, 0.15, 0, 0.03, '#f0c8a0');
+  b.cone(0, 0, 0, 0.05, 0.15, '#ffffff', 6);
+  b.ball(0, 0.18, 0, 0.032, '#f0c8a0');
+  b.ball(0, 0.198, -0.008, 0.031, '#7a4a30');
   return b.build();
 }
 export function boatGeo() {
@@ -727,19 +804,20 @@ export function wildTreeGeo(kind) {
   else { b.box(0, 0, 0, 0.1, 0.35, 0.1, C.woodD); b.ball(0, 0.62, 0, 0.36, '#5b8a3e'); }
   return b.build();
 }
-export function wallGeo(segments) {
-  const b = new Builder();
-  for (const s of segments) {
-    b.box(s.x, 0, s.z, s.w, 0.7, s.d, '#b9a582');
-    const n = Math.round(Math.max(s.w, s.d) / 0.35);
-    for (let i = 0; i < n; i++) {
-      const t = (i + 0.5) / n - 0.5;
-      b.box(s.x + (s.w > s.d ? t * s.w : 0), 0.7, s.z + (s.w > s.d ? 0 : t * s.d), s.w > s.d ? 0.16 : s.w, 0.14, s.w > s.d ? s.d : 0.16, '#b9a582');
+// curtain wall: segments between consecutive points, a tower at every other one
+export function wallGeo(runs) {
+  const b = new Builder(), c = '#b9a582', H = 0.75;
+  for (const pts of runs) for (let i = 0; i < pts.length; i++) {
+    const p = pts[i], q = pts[i + 1];
+    if (i % 2 === 0 || !q) {
+      b.box(p.x, -0.3, p.z, 0.85, 1.75, 0.85, '#b09a76');
+      crenels(b, p.x, 1.45, p.z, 0.85, 0.85, 0.13, '#b09a76');
     }
-    if (s.tower) {
-      b.box(s.tx, 0, s.tz, 0.8, 1.3, 0.8, '#b09a76');
-      crenels(b, s.tx, 1.3, s.tz, 0.8, 0.8, 0.12, '#b09a76');
-    }
+    if (!q) continue;
+    const dx = q.x - p.x, dz = q.z - p.z, len = Math.hypot(dx, dz), a = Math.atan2(-dz, dx), mx = (p.x + q.x) / 2, mz = (p.z + q.z) / 2;
+    b.box(mx, -0.3, mz, len, H + 0.3, 0.3, c, a);
+    const n = Math.round(len / 0.36);
+    for (let k = 0; k < n; k++) { const t = (k + 0.5) / n - 0.5; b.box(mx + dx * t, H, mz + dz * t, 0.17, 0.14, 0.3, c, a); }
   }
   return b.build();
 }

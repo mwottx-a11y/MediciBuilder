@@ -1,7 +1,7 @@
 {
   "name": "Medici Builder",
   "short_name": "Medici",
-  "description": "Build Renaissance Florence: research, grow and raise ten wonders.",
+  "description": "Five generations of Medici, one city: build Renaissance Florence and keep its favour.",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",

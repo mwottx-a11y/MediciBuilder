@@ -1,7 +1,7 @@
 // Offline support: serve from cache, refresh in the background (stale-while-revalidate).
-const CACHE = 'medici-v1';
+const CACHE = 'medici-v2';
 const CORE = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'vendor/three.module.min.js',
-  'src/main.js', 'src/game.js', 'src/data.js', 'src/models.js', 'src/render.js', 'src/ui.js', 'src/audio.js', 'src/cloud.js',
+  'src/main.js', 'src/game.js', 'src/data.js', 'src/story.js', 'src/art.js', 'src/models.js', 'src/render.js', 'src/ui.js', 'src/audio.js', 'src/cloud.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting())));
